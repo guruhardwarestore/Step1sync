@@ -847,14 +847,28 @@
             </div>
 
             <div class="bg-[#FFFBEB] border-2 border-[#F59E0B] rounded-2xl p-3 space-y-2.5">
-              <div class="flex items-center justify-between flex-wrap gap-1">
-                <span class="text-xs font-black uppercase text-[#241711]">👑 Owner Bill &amp; Rate Tier Controls</span>
-                <div class="flex items-center gap-1">
-                  <button type="button" onclick="window.applyCartBulkTier('rh')" class="text-[10px] font-black bg-[#F59E0B] text-[#1A100C] px-2 py-0.5 rounded cursor-pointer">All 1 (RTL H)</button>
-                  <button type="button" onclick="window.applyCartBulkTier('rl')" class="text-[10px] font-black bg-[#241711] text-[#FBBF24] px-2 py-0.5 rounded cursor-pointer">All 2 (RTL L)</button>
-                  <button type="button" onclick="window.applyCartBulkTier('ws')" class="text-[10px] font-black bg-emerald-700 text-white px-2 py-0.5 rounded cursor-pointer">All 3 (WS)</button>
-                </div>
-              </div>
+              <div class="bg-[#FFFBEB] border-2 border-[#F59E0B] rounded-2xl p-3 space-y-2.5">
+  <div class="flex items-center justify-between flex-wrap gap-2">
+    <button
+      type="button"
+      onclick="window.toggleOwnerBillControls()"
+      class="flex items-center gap-1.5 text-xs font-black uppercase text-[#241711] cursor-pointer"
+    >
+      <span>👑 Owner Bill &amp; Rate Tier Controls</span>
+      <span id="ownerBillControlsToggleLabel" class="text-[10px] bg-[#241711] text-[#FBBF24] px-2 py-0.5 rounded-full">▸ Expand</span>
+    </button>
+    <div class="flex items-center gap-1">
+      <button type="button" onclick="window.applyCartBulkTier('rh')" class="text-[10px] font-black bg-[#F59E0B] text-[#1A100C] px-2 py-0.5 rounded cursor-pointer">All 1 (RTL H)</button>
+      <button type="button" onclick="window.applyCartBulkTier('rl')" class="text-[10px] font-black bg-[#241711] text-[#FBBF24] px-2 py-0.5 rounded cursor-pointer">All 2 (RTL L)</button>
+      <button type="button" onclick="window.applyCartBulkTier('ws')" class="text-[10px] font-black bg-emerald-700 text-white px-2 py-0.5 rounded cursor-pointer">All 3 (WS)</button>
+    </div>
+  </div>
+
+  <div id="ownerBillControlsBody" class="hidden space-y-2.5">
+    <!-- Keep your existing TRANSPORT / DISCOUNT / PAID grid, UTR LOCK & ₹10 NOTE OTP box, and Subtotal/Due/Net Total row right here -->
+  </div>
+</div>
+
 
               <div class="grid grid-cols-3 gap-2">
                 <div>
