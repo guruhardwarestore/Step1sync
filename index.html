@@ -8238,290 +8238,45 @@
       }
     });
   </script>
-  <!-- GHWS Step 1 + Step 2 + Step 3 Complete Non-Destructive Patch -->
-<script>
+ <script>
 (function () {
-  const STAGES = [
-    "Sent",
-    "Seen by Shop",
-    "Estimate Sent",
-    "Estimate Seen",
-    "On the Way",
-    "Delivered"
-  ];
-
   function toTs(rec) {
     if (!rec) return 0;
-    const v = rec._updatedTs || rec._ts || Date.parse(rec.createdAt || "") || 0;
+    const v = rec._updatedTs || rec._ts || Date.parse(rec.createdAt || rec.updatedAt || 0);
     return Number(v) || 0;
   }
 
-  // 1) Merge Firestore enquiries by ID so newer docs like ENQ-996474 are never dropped
-  window.ghwsMergeEnquiriesById = function (existingList, incomingList) {
-    const map = new Map();
-    const put = (arr) => {
-      if (!Array.isArray(arr)) return;
-      arr.forEach((doc) => {
-        if (!doc || !doc.id) return;
-        const id = String(doc.id);
-        const prev = map.get(id);
-        if (!prev) {
-          map.set(id, Object.assign({}, doc));
-          return;
-        }
-        const newer = toTs(doc) >= toTs(prev) ? doc : prev;
-        const older = newer === doc ? prev : doc;
-        map.set(id, Object.assign({}, older, newer));
-      });
-    };
-    put(existingList);
-    put(incomingList);
-    return Array.from(map.values()).sort((a, b) => toTs(b) - toTs(a));
-  };
-
-  // 2) Honest Cloud Status Pill helper (call from snapshot/error callbacks)
-  window.ghwsSetCloudPill = function (isLive, label) {
-    const el =
-      document.getElementById("ghwsCloudPill") ||
-      document.querySelector("[data-cloud-pill]") ||
-      Array.from(document.querySelectorAll("span,button,div")).find((n) =>
-        /Cloud Live|Cached\s*\/\s*Offline|Offline/i.test((n.textContent || "").trim())
-      );
-    if (!el) return;
-    el.textContent = label || (isLive ? "☁️ Cloud Live" : "☁️ Cached / Offline");
-    el.style.opacity = isLive ? "1" : "0.85";
-  };
-
-  // 3) 6-Stage Visual Timeline HTML
-  window.ghwsRenderTimelineHtml = function (rec) {
-    const r = rec || {};
-    let active = 0;
-    if (r.deliveryDone || r.handoverAt) active = 5;
-    else if (r.dispatchLink || r.dispatchTransportName || r.stage === "ON_THE_WAY") active = 4;
-    else if (r.customerSeenAt && (r.grandTotal || r.paidAmount)) active = 3;
-    else if (r.grandTotal || r.quotedAt || String(r.status || "").toUpperCase().includes("QUOTED")) active = 2;
-    else if (r.seenByShopAt || r.ownerSeenAt) active = 1;
-
-    const pills = STAGES.map((name, i) => {
-      const done = i <= active;
-      const cur = i === active;
-      return (
-        '<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:600;background:' +
-        (done ? "#15803d" : "#e5e7eb") +
-        ";color:" +
-        (done ? "#ffffff" : "#374151") +
-        ";" +
-        (cur ? "box-shadow:0 0 0 2px #f59e0b;" : "") +
-        '">' +
-        (i + 1) +
-        ". " +
-        name +
-        "</span>"
-      );
-    }).join("");
-
-    return '<div class="ghws-timeline" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">' + pills + "</div>";
-  };
-
-  // 4) Customer Mode 2-Folder Organizer (Pending Action top, Archive collapsed below)
-  function isArchivedRecord(card) {
-<!-- GHWS Step 1 + Step 2 (6-Stage Timeline) + Step 3 (2-Folder View) Patch v2 -->
-<script>
-(function () {
-  const STAGES = [
-    "Sent",
-    "Seen by Shop",
-    "Estimate Sent",
-    "Estimate Seen",
-    "On the Way",
-    "Delivered"
-  ];
-
-  function toTs(rec) {
-    if (!rec) return 0;
-    const v = rec._updatedTs || rec._ts || Date.parse(rec.createdAt || "") || 0;
-    return Number(v) || 0;
-  }
-
-  // 1) Merge Firestore enquiries by ID
-  window.ghwsMergeEnquiriesById = function (existingList, incomingList) {
-    const map = new Map();
-    const put = (arr) => {
-      if (!Array.isArray(arr)) return;
-      arr.forEach((doc) => {
-        if (!doc || !doc.id) return;
-        const id = String(doc.id);
-        const prev = map.get(id);
-        if (!prev) {
-          map.set(id, Object.assign({}, doc));
-          return;
-        }
-        const newer = toTs(doc) >= toTs(prev) ? doc : prev;
-        const older = newer === doc ? prev : doc;
-        map.set(id, Object.assign({}, older, newer));
-      });
-    };
-    put(existingList);
-    put(incomingList);
-    return Array.from(map.values()).sort((a, b) => toTs(b) - toTs(a));
-  };
-
-  if (typeof window.saveEnquiriesList === "function") {
-    const origSave = window.saveEnquiriesList;
-    window.saveEnquiriesList = function (list) {
-      const merged = window.ghwsMergeEnquiriesById(window.enquiries || [], list);
-      window.enquiries = merged;
-      return origSave.call(this, merged);
+  if (typeof window.ghwsMergeEnquiriesById !== "function") {
+    window.ghwsMergeEnquiriesById = function (existingList, incomingList) {
+      const map = new Map();
+      const put = (arr) => {
+        if (!Array.isArray(arr)) return;
+        arr.forEach((doc) => {
+          if (!doc || !doc.id) return;
+          const id = String(doc.id);
+          const prev = map.get(id);
+          if (!prev) {
+            map.set(id, Object.assign({}, doc));
+            return;
+          }
+          const newer = toTs(doc) >= toTs(prev) ? doc : prev;
+          const older = newer === doc ? prev : doc;
+          map.set(id, Object.assign({}, older, newer));
+        });
+      };
+      put(existingList);
+      put(incomingList);
+      return Array.from(map.values()).sort((a, b) => toTs(b) - toTs(a));
     };
   }
-
-  // 2) Detect active stage (0–5) from visible card text
-  function getActiveStageFromCard(text) {
-    const t = (text || "").toUpperCase();
-    if (t.includes("DELIVERY DONE") || t.includes("HANDED OVER") || t.includes("BILLED")) return 5;
-    if (t.includes("ON THE WAY") || t.includes("DISPATCH") || t.includes("IN TRANSIT")) return 4;
-    if (t.includes("VERIFYING PAYMENT") || t.includes("PAID") || t.includes("ESTIMATE SEEN")) return 3;
-    if (t.includes("QUOTED") || t.includes("PAY NOW") || t.includes("ESTIMATE SENT")) return 2;
-    if (t.includes("SEEN BY SHOP") || t.includes("VIEWED")) return 1;
-    return 0;
-  }
-
-  // 3) Render compact 6-stage timeline bar
-  function buildTimelineHtml(activeIdx) {
-    const pills = STAGES.map((name, i) => {
-      const done = i <= activeIdx;
-      const cur = i === activeIdx;
-      const bg = done ? "#15803d" : "#e5e7eb";
-      const color = done ? "#ffffff" : "#4b5563";
-      const ring = cur ? "box-shadow:0 0 0 2px #f59e0b;" : "";
-      return (
-        '<span style="display:inline-flex;align-items:center;padding:2px 6px;border-radius:999px;' +
-        'font-size:10px;font-weight:700;line-height:1.3;background:' + bg + ";color:" + color + ";" + ring + '">' +
-        (i + 1) + ". " + name + "</span>"
-      );
-    }).join("");
-
-    return (
-      '<div class="ghws-timeline" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:8px;' +
-      'padding-top:6px;border-top:1px dashed #cbd5e1;">' + pills + "</div>"
-    );
-  }
-
-  function isArchivedText(text) {
-    const t = (text || "").toUpperCase();
-    return (
-      t.includes("DELIVERY DONE") ||
-      t.includes("HANDED OVER") ||
-      t.includes("EXPIRED") ||
-      t.includes("CANCELLED") ||
-      t.includes("BILLED")
-    );
-  }
-
-  function isOwnerView() {
-    const header = (document.body.innerText || "").slice(0, 400).toUpperCase();
-    return header.includes("OWNER") && !header.includes("CUSTOMER");
-  }
-
-  // 4) Find ENQ- cards reliably inside Customer ESTIMATES without breaking Owner view
-  function applyTimelineAndFolders() {
-    if (isOwnerView()) return;
-
-    const allEls = Array.from(document.querySelectorAll("div, section, article, li"));
-    const cards = allEls.filter((el) => {
-      if (el.closest(".ghws-folder-wrap")) return false;
-      const txt = (el.textContent || "").trim();
-      if (!/^ENQ-\d+/i.test(txt)) return false;
-      if (el.children.length === 0) return false;
-      // Pick the card wrapper, not an inner span/title
-      return el.offsetHeight > 45 && el.offsetHeight < 380 && el.offsetWidth > 180;
-    });
-
-    if (!cards.length) return;
-
-    // Deduplicate nested matches: keep the outermost card that shares the same ENQ ID
-    const uniqueCards = [];
-    const seenIds = new Set();
-    cards.forEach((c) => {
-      const m = (c.textContent || "").match(/ENQ-\d+/i);
-      if (!m) return;
-      const id = m[0].toUpperCase();
-      if (seenIds.has(id)) return;
-      seenIds.add(id);
-      uniqueCards.push(c);
-    });
-
-    // Inject 6-stage timeline into each card
-    uniqueCards.forEach((card) => {
-      const stage = getActiveStageFromCard(card.textContent);
-      const existing = card.querySelector(".ghws-timeline");
-      const html = buildTimelineHtml(stage);
-      if (existing) {
-        if (existing.dataset.stage !== String(stage)) {
-          existing.outerHTML = html;
-          const added = card.querySelector(".ghws-timeline");
-          if (added) added.dataset.stage = String(stage);
-        }
-      } else {
-        card.insertAdjacentHTML("beforeend", html);
-        const added = card.querySelector(".ghws-timeline");
-        if (added) added.dataset.stage = String(stage);
-      }
-    });
-
-    // Group into Pending Action (top) and Archive (collapsed below)
-    const parent = uniqueCards[0].parentElement;
-    if (!parent || parent.dataset.ghwsFolderized === "1") return;
-
-    const sameParentCards = uniqueCards.filter((c) => c.parentElement === parent);
-    if (sameParentCards.length < 2) return;
-
-    const pending = [];
-    const archive = [];
-    sameParentCards.forEach((c) => {
-      if (isArchivedText(c.textContent)) archive.push(c);
-      else pending.push(c);
-    });
-
-    const wrap = document.createElement("div");
-    wrap.className = "ghws-folder-wrap";
-    wrap.style.cssText = "display:flex;flex-direction:column;gap:12px;width:100%;";
-
-    const pendingBox = document.createElement("div");
-    pendingBox.style.cssText = "display:flex;flex-direction:column;gap:8px;";
-    pendingBox.innerHTML =
-      '<div style="font-weight:800;font-size:12px;color:#b45309;letter-spacing:0.3px;">' +
-      "PENDING ACTION (" + pending.length + ")</div>";
-    pending.forEach((c) => pendingBox.appendChild(c));
-    wrap.appendChild(pendingBox);
-
-    if (archive.length) {
-      const details = document.createElement("details");
-      details.style.cssText =
-        "border:1px solid #cbd5e1;border-radius:10px;padding:8px 10px;background:#f8fafc;";
-      details.innerHTML =
-        '<summary style="cursor:pointer;font-weight:800;font-size:12px;color:#475569;">' +
-        "ARCHIVE (" + archive.length + ")</summary>";
-      const list = document.createElement("div");
-      list.style.cssText = "display:flex;flex-direction:column;gap:8px;margin-top:8px;";
-      archive.forEach((c) => list.appendChild(c));
-      details.appendChild(list);
-      wrap.appendChild(details);
-    }
-
-    parent.appendChild(wrap);
-    parent.dataset.ghwsFolderized = "1";
-  }
-
-  const obs = new MutationObserver(() => {
-    clearTimeout(window.__ghwsV2Timer);
-    window.__ghwsV2Timer = setTimeout(applyTimelineAndFolders, 150);
-  });
-  obs.observe(document.documentElement, { childList: true, subtree: true });
-  window.addEventListener("load", () => setTimeout(applyTimelineAndFolders, 400));
-  document.addEventListener("click", () => setTimeout(applyTimelineAndFolders, 250));
 })();
 </script>
+ 
+    
+
+
+
+ 
 
 
 </body>
