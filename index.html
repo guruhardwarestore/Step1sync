@@ -4213,6 +4213,12 @@ function refreshEnquiriesFromServer() {
       const cfg = getAppConfig();
       const fileId = cfg.driveXlsxFileId || extractDriveFileId(cfg.driveXlsxUrl);
       if (!fileId) return 0;
+        const cachedPhotoCount = Object.keys(photoCache || {}).filter(k => k.startsWith("itemno:")).length;
+  if (!isManual && cachedPhotoCount > 0) {
+    updateCachedPhotoBadge();
+    return cachedPhotoCount;
+  }
+      
 
       const statusEl = document.getElementById("drivePhotoSyncStatusText");
       const downloadUrls = [
