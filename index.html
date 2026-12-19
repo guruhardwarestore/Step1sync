@@ -8231,11 +8231,200 @@
           startThirtySecondAutoSync();
         }
 
+        
         runSilentBackgroundSync();
       } catch (err) {
         console.error("Startup init warning:", err);
       }
     });
   </script>
+  <!-- GHWS Step 1 + Step 2 + Step 3 Complete Non-Destructive Patch -->
+<script>
+(function () {
+  const STAGES = [
+    "Sent",
+    "Seen by Shop",
+    "Estimate Sent",
+    "Estimate Seen",
+    "On the Way",
+    "Delivered"
+  ];
+
+  function toTs(rec) {
+    if (!rec) return 0;
+    const v = rec._updatedTs || rec._ts || Date.parse(rec.createdAt || "") || 0;
+    return Number(v) || 0;
+  }
+
+  // 1) Merge Firestore enquiries by ID so newer docs like ENQ-996474 are never dropped
+  window.ghwsMergeEnquiriesById = function (existingList, incomingList) {
+    const map = new Map();
+    const put = (arr) => {
+      if (!Array.isArray(arr)) return;
+      arr.forEach((doc) => {
+        if (!doc || !doc.id) return;
+        const id = String(doc.id);
+        const prev = map.get(id);
+        if (!prev) {
+          map.set(id, Object.assign({}, doc));
+          return;
+        }
+        const newer = toTs(doc) >= toTs(prev) ? doc : prev;
+        const older = newer === doc ? prev : doc;
+        map.set(id, Object.assign({}, older, newer));
+      });
+    };
+    put(existingList);
+    put(incomingList);
+    return Array.from(map.values()).sort((a, b) => toTs(b) - toTs(a));
+  };
+
+  // 2) Honest Cloud Status Pill helper (call from snapshot/error callbacks)
+  window.ghwsSetCloudPill = function (isLive, label) {
+    const el =
+      document.getElementById("ghwsCloudPill") ||
+      document.querySelector("[data-cloud-pill]") ||
+      Array.from(document.querySelectorAll("span,button,div")).find((n) =>
+        /Cloud Live|Cached\s*\/\s*Offline|Offline/i.test((n.textContent || "").trim())
+      );
+    if (!el) return;
+    el.textContent = label || (isLive ? "☁️ Cloud Live" : "☁️ Cached / Offline");
+    el.style.opacity = isLive ? "1" : "0.85";
+  };
+
+  // 3) 6-Stage Visual Timeline HTML
+  window.ghwsRenderTimelineHtml = function (rec) {
+    const r = rec || {};
+    let active = 0;
+    if (r.deliveryDone || r.handoverAt) active = 5;
+    else if (r.dispatchLink || r.dispatchTransportName || r.stage === "ON_THE_WAY") active = 4;
+    else if (r.customerSeenAt && (r.grandTotal || r.paidAmount)) active = 3;
+    else if (r.grandTotal || r.quotedAt || String(r.status || "").toUpperCase().includes("QUOTED")) active = 2;
+    else if (r.seenByShopAt || r.ownerSeenAt) active = 1;
+
+    const pills = STAGES.map((name, i) => {
+      const done = i <= active;
+      const cur = i === active;
+      return (
+        '<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:600;background:' +
+        (done ? "#15803d" : "#e5e7eb") +
+        ";color:" +
+        (done ? "#ffffff" : "#374151") +
+        ";" +
+        (cur ? "box-shadow:0 0 0 2px #f59e0b;" : "") +
+        '">' +
+        (i + 1) +
+        ". " +
+        name +
+        "</span>"
+      );
+    }).join("");
+
+    return '<div class="ghws-timeline" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">' + pills + "</div>";
+  };
+
+  // 4) Customer Mode 2-Folder Organizer (Pending Action top, Archive collapsed below)
+  function isArchivedRecord(card) {
+    const txt = (card.textContent || "").toUpperCase();
+    return (
+      txt.includes("DELIVERY DONE") ||
+      txt.includes("HANDED OVER") ||
+      txt.includes("EXPIRED") ||
+      txt.includes("CANCELLED") ||
+      txt.includes("BILLED")
+    );
+  }
+
+  function enhanceCustomerEstimatesFolders() {
+    const isOwner = /OWNER/i.test(document.body.innerText.slice(0, 600));
+    if (isOwner) return;
+
+    const container =
+      document.getElementById("customerEstimatesList") ||
+      document.querySelector('[data-view="estimates"] .space-y-3, [data-view="estimates"] .space-y-4') ||
+      Array.from(document.querySelectorAll("div")).find(
+        (d) =>
+          d.querySelectorAll &&
+          d.querySelectorAll('[id^="ENQ-"], [data-enq-id], .enq-card').length >= 2
+      );
+    if (!container || container.dataset.ghwsFolderized === "1") return;
+
+    const cards = Array.from(container.children).filter(
+      (el) => el && el.nodeType === 1 && !el.classList.contains("ghws-folder-wrap")
+    );
+    if (!cards.length) return;
+
+    const pending = [];
+    const archive = [];
+    cards.forEach((card) => {
+      if (!card.querySelector(".ghws-timeline")) {
+        const fakeRec = {
+          deliveryDone: /DELIVERY DONE|HANDED OVER/i.test(card.textContent || ""),
+          grandTotal: /₹\s*\d+/.test(card.textContent || "") ? 1 : 0,
+          dispatchLink: /DISPATCH|TRACK|ON THE WAY/i.test(card.textContent || "") ? "1" : ""
+        };
+        card.insertAdjacentHTML("beforeend", window.ghwsRenderTimelineHtml(fakeRec));
+      }
+      if (isArchivedRecord(card)) archive.push(card);
+      else pending.push(card);
+    });
+
+    const wrap = document.createElement("div");
+    wrap.className = "ghws-folder-wrap";
+    wrap.style.display = "flex";
+    wrap.style.flexDirection = "column";
+    wrap.style.gap = "12px";
+
+    const pendingBox = document.createElement("div");
+    pendingBox.innerHTML =
+      '<div style="font-weight:700;font-size:13px;margin-bottom:6px;">Pending Action (' +
+      pending.length +
+      ")</div>";
+    pending.forEach((c) => pendingBox.appendChild(c));
+
+    const archiveDetails = document.createElement("details");
+    archiveDetails.style.border = "1px solid #d1d5db";
+    archiveDetails.style.borderRadius = "10px";
+    archiveDetails.style.padding = "8px 10px";
+    archiveDetails.style.background = "#f9fafb";
+    archiveDetails.innerHTML =
+      '<summary style="cursor:pointer;font-weight:700;font-size:13px;">Archive (' +
+      archive.length +
+      ")</summary>";
+    const archiveList = document.createElement("div");
+    archiveList.style.marginTop = "8px";
+    archiveList.style.display = "flex";
+    archiveList.style.flexDirection = "column";
+    archiveList.style.gap = "8px";
+    archive.forEach((c) => archiveList.appendChild(c));
+    archiveDetails.appendChild(archiveList);
+
+    container.innerHTML = "";
+    wrap.appendChild(pendingBox);
+    if (archive.length) wrap.appendChild(archiveDetails);
+    container.appendChild(wrap);
+    container.dataset.ghwsFolderized = "1";
+  }
+
+  // 5) Hook Firestore listener merge if present & observe DOM updates safely
+  const origMerge = window.ghwsMergeEnquiriesById;
+  if (typeof window.saveEnquiriesList === "function") {
+    const origSave = window.saveEnquiriesList;
+    window.saveEnquiriesList = function (list) {
+      const merged = origMerge(window.enquiries || [], list);
+      window.enquiries = merged;
+      return origSave.call(this, merged);
+    };
+  }
+
+  const obs = new MutationObserver(() => {
+    clearTimeout(window.__ghwsFolderTimer);
+    window.__ghwsFolderTimer = setTimeout(enhanceCustomerEstimatesFolders, 120);
+  });
+  obs.observe(document.documentElement, { childList: true, subtree: true });
+  window.addEventListener("load", () => setTimeout(enhanceCustomerEstimatesFolders, 400));
+})();
+</script>
+
 </body>
 </html>
