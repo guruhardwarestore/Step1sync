@@ -5260,6 +5260,54 @@ window.exportCatalogCacheJson = function () {
       renderCatalogueGrid();
       window.renderCartView();
     };
+    window.toggleOwnerBillControls = function (forceCollapsed = null) {
+  const body = document.getElementById("ownerBillControlsBody");
+  const lbl = document.getElementById("ownerBillControlsToggleLabel");
+  if (!body) return;
+  const nextHidden = typeof forceCollapsed === "boolean" ? forceCollapsed : !body.classList.contains("hidden");
+  body.classList.toggle("hidden", nextHidden);
+  if (lbl) lbl.textContent = nextHidden ? "▸ Expand" : "▾ Collapse";
+};
+
+function resetOwnerBillAndCartForm(collapseControls = true) {
+  cart = [];
+  activeBillMeta = { linkedEnquiryId: "" };
+
+  const idsToClear = [
+    "cartCustomerName",
+    "cartCustomerPhone",
+    "cartCustomerNote",
+    "custCartMandatoryName",
+    "custCartOptionalNote",
+    "ownerBillUtr",
+    "ownerBillNoteNo",
+    "ownerBillHandoverAt",
+    "ownerBillReceiver"
+  ];
+  idsToClear.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+
+  ["ownerBillTransportCharge", "ownerBillDiscount", "ownerBillPaid"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = "0";
+  });
+
+  const delivSel = document.getElementById("ownerBillDeliveryMethod");
+  if (delivSel && typeof DELIVERY_METHODS !== "undefined") {
+    delivSel.value = DELIVERY_METHODS.PICKUP;
+  }
+
+  document.getElementById("ownerBillLinkedEnqBadge")?.classList.add("hidden");
+  document.getElementById("ownerBillUtrWarning")?.classList.add("hidden");
+
+  if (collapseControls) window.toggleOwnerBillControls(true);
+  updateCartCountBadge();
+  renderCatalogueGrid();
+  window.renderCartView();
+}
+
 
     window.changeCartItemQty = function (idx, delta) {
       if (!cart[idx]) return;
