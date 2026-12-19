@@ -6763,7 +6763,9 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       saveEnquiriesList(list, p.enqId);
       renderEnquiriesPage();
       window.closeEstimateQrModal();
-
+pendingModalPayload = null;
+resetOwnerBillAndCartForm(true);
+      
       const waUrl = /^\d{10}$/.test(p.customerPhone)
         ? `https://wa.me/91${p.customerPhone}?text=${encodeURIComponent(p.waText)}`
         : `https://wa.me/?text=${encodeURIComponent(p.waText)}`;
