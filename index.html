@@ -2755,11 +2755,7 @@
                 mergedMap.set(key, base);
               }
             });
-            localList.forEach(localItem => {
-              if (localItem && localItem.id && !cloudMap.has(localItem.id)) {
-                pushEnquiry(localItem);
-              }
-            });
+            
             if (mergedMap.size > 0) {
               const merged = Array.from(mergedMap.values()).sort((a, b) => (b._ts || 0) - (a._ts || 0));
               writeJson(KEYS.ENQUIRIES, merged);
