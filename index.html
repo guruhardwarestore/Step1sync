@@ -4502,10 +4502,30 @@ window.exportCatalogCacheJson = function () {
         });
         writeJson(KEYS.PRODUCTS_CACHE, PRODUCTS);
       } else {
-        isShowingSamplePreview = true;
-        PRODUCTS = SAMPLE_PREVIEW_PRODUCTS.map(item => Object.assign({}, item));
-        document.getElementById("samplePreviewBanner").classList.remove("hidden");
+  try {
+    const seedRes = await fetch("./catalog_cache.json", { cache: "no-cache" });
+    if (seedRes.ok) {
+      const seedItems = await seedRes.json();
+      if (Array.isArray(seedItems) && seedItems.length > 0) {
+        isShowingSamplePreview = false;
+        PRODUCTS = seedItems.slice(0, MAX_CATALOGUE_ROWS).map(item => {
+          item.id = normalizeItemNo(item.id) || item.id;
+          const pKey = itemNoPhotoKey(item.id);
+          if (pKey && photoCache[pKey]) item.p = photoCache[pKey];
+          return item;
+        });
+        writeJson(KEYS.PRODUCTS_CACHE, PRODUCTS);
       }
+    }
+  } catch (e) {}
+
+  if (PRODUCTS.length === 0) {
+    isShowingSamplePreview = true;
+    PRODUCTS = SAMPLE_PREVIEW_PRODUCTS.map(item => Object.assign({}, item));
+    document.getElementById("samplePreviewBanner").classList.remove("hidden");
+  }
+}
+
       populateFilterDropdowns();
       updateCachedPhotoBadge();
       updateProductCountHeader();
