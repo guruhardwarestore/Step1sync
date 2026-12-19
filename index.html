@@ -8271,7 +8271,46 @@
   }
 })();
 </script>
- 
+ <script>
+(function () {
+  const BUILD_ID = "ghws-step1sync-2026-12-19-r1";
+  try {
+    const prevBuild = localStorage.getItem("ghws_last_build");
+    if (prevBuild && prevBuild !== BUILD_ID) {
+      Object.keys(localStorage).forEach((k) => {
+        if (k.startsWith("ghws_cache_") || k.startsWith("ghws_enq_cache_")) {
+          localStorage.removeItem(k);
+        }
+      });
+      if ("caches" in window) {
+        caches.keys().then((keys) => keys.forEach((name) => caches.delete(name)));
+      }
+    }
+    localStorage.setItem("ghws_last_build", BUILD_ID);
+  } catch (e) {}
+
+  window.ghwsShouldApplyEnquiryDelta = function (prevDoc, nextDoc) {
+    if (!nextDoc || !nextDoc.id) return false;
+    if (!prevDoc) return true;
+    const prevStamp = [
+      prevDoc._updatedTs || prevDoc._ts || prevDoc.updatedAt || "",
+      prevDoc.status || "",
+      prevDoc.paymentStatus || "",
+      prevDoc.otpVerified ? "1" : "0",
+      prevDoc.billed ? "1" : "0"
+    ].join("|");
+    const nextStamp = [
+      nextDoc._updatedTs || nextDoc._ts || nextDoc.updatedAt || "",
+      nextDoc.status || "",
+      nextDoc.paymentStatus || "",
+      nextDoc.otpVerified ? "1" : "0",
+      nextDoc.billed ? "1" : "0"
+    ].join("|");
+    return prevStamp !== nextStamp;
+  };
+})();
+</script>
+
     
 
 
