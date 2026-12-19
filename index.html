@@ -8182,16 +8182,14 @@
     });
 
     function runSilentBackgroundSync() {
-      try {
-        GhwsFirebaseSync.syncAllLocalToCloud();
-        const cfg = getAppConfig();
-        if (cfg.sheetId || cfg.driveXlsxFileId) {
-          window.triggerFullSyncCycle(false);
-        }
-        updateEnquiryBadges();
-        updateCustomerEstimateBadges();
-      } catch (e) {}
+  try {
+    updateEnquiryBadges();
+    updateCustomerEstimateBadges();
+    if (typeof GhwsFirebaseSync !== "undefined" && typeof GhwsFirebaseSync.refreshEnquiriesFromServer === "function") {
+      GhwsFirebaseSync.refreshEnquiriesFromServer();
     }
+  } catch (e) {}
+}
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") {
