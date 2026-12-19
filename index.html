@@ -4357,6 +4357,43 @@ function refreshEnquiriesFromServer() {
       renderCatalogueGrid();
       showToast("Cached Item no. photos cleared.", "🗑️");
     };
+window.exportCatalogCacheJson = function () {
+  if (!Array.isArray(PRODUCTS) || PRODUCTS.length === 0) {
+    showToast("Load products from ENTRY PAGE first!", "⚠️");
+    return;
+  }
+  const lean = PRODUCTS.slice(0, MAX_CATALOGUE_ROWS).map(it => ({
+    id: it.id,
+    b: it.b || "",
+    c: it.c || "",
+    n: it.n || "",
+    desc: it.desc || "",
+    p: (it.p && /^https?:\/\//i.test(it.p)) ? it.p : "",
+    v: it.v || "",
+    u: it.u || "Pc",
+    s: it.s,
+    stockRaw: it.stockRaw || "",
+    stockState: it.stockState || "on_the_way",
+    r: Number(it.r || 0),
+    rh: Number(it.rh || 0),
+    rl: Number(it.rl || 0),
+    ws: Number(it.ws || 0),
+    mrp: Number(it.mrp || 0),
+    displayCard: it.displayCard || "",
+    dc: it.dc || {}
+  }));
+  const blob = new Blob([JSON.stringify(lean)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "catalog_cache.json";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(a.href);
+    if (a.parentNode) a.parentNode.removeChild(a);
+  }, 300);
+  showToast(`Exported ${lean.length.toLocaleString()} items to catalog_cache.json!`, "⬇");
+};
 
     async function syncLiveGoogleSheetRates(isManual = false) {
       const cfg = getAppConfig();
