@@ -3459,6 +3459,12 @@ function refreshEnquiriesFromServer() {
       if (tab === "catalogue") renderCatalogueGrid();
       if (tab === "estimates") renderCustomerEstimatesPage();
       if (tab === "enquiries") renderEnquiriesPage();
+        if (tab === "enquiries" || tab === "estimates") {
+    if (typeof GhwsFirebaseSync !== "undefined" && typeof GhwsFirebaseSync.refreshEnquiriesFromServer === "function") {
+      GhwsFirebaseSync.refreshEnquiriesFromServer();
+    }
+        }
+      
       if (tab === "cart") window.renderCartView();
     };
 
