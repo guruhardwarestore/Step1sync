@@ -2934,7 +2934,26 @@
         pushConfig(getAppConfig());
         return true;
       }
-
+function refreshEnquiriesFromServer() {
+  if (!db) return;
+  db.collection("ghws_enquiries").get({ source: "server" }).then((snap) => {
+    const cloudList = [];
+    snap.forEach((doc) => {
+      const d = doc.data();
+      if (d && d.id) cloudList.push(d);
+    });
+    if (cloudList.length > 0) {
+      cloudList.sort((a, b) => Number(b._updatedTs || b._ts || 0) - Number(a._updatedTs || a._ts || 0));
+      writeJson(KEYS.ENQUIRIES, cloudList);
+      writeJson("ghws_v17_enquiries", cloudList);
+      updateEnquiryBadges();
+      updateCustomerEstimateBadges();
+      if (activeBottomNav === "enquiries") renderEnquiriesPage();
+      if (activeBottomNav === "estimates") renderCustomerEstimatesPage();
+    }
+    updateStatusUi("☁️ Cloud Live", true);
+  }).catch(() => {});
+}
       return {
         init,
         pushEnquiry,
