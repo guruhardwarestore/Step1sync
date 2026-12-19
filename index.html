@@ -4457,14 +4457,21 @@ window.exportCatalogCacheJson = function () {
       await syncGoogleDriveXlsxPhotos(isManual);
     };
 
-    function startThirtySecondAutoSync() {
+        function startThirtySecondAutoSync() {
       if (autoSyncTimerId) clearInterval(autoSyncTimerId);
       autoSyncTimerId = setInterval(() => {
         window.triggerFullSyncCycle(false);
+        if (typeof GhwsFirebaseSync !== "undefined" && typeof GhwsFirebaseSync.refreshEnquiriesFromServer === "function") {
+          GhwsFirebaseSync.refreshEnquiriesFromServer();
+        }
       }, 30000);
+      if (typeof GhwsFirebaseSync !== "undefined" && typeof GhwsFirebaseSync.refreshEnquiriesFromServer === "function") {
+        GhwsFirebaseSync.refreshEnquiriesFromServer();
+      }
       updateEnquiryBadges();
       updateCustomerEstimateBadges();
     }
+
 
     async function initializeDatasetOnStartup() {
       photoCache = await PhotoCacheDB.getAll();
