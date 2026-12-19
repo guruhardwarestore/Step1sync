@@ -5959,20 +5959,8 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         }
       }
 
-      cart = [];
-      activeBillMeta = { linkedEnquiryId: "" };
-      if (document.getElementById("ownerBillTransportCharge")) document.getElementById("ownerBillTransportCharge").value = "0";
-      document.getElementById("ownerBillDiscount").value = "0";
-      document.getElementById("ownerBillPaid").value = "0";
-      if (document.getElementById("ownerBillUtr")) document.getElementById("ownerBillUtr").value = "";
-      if (document.getElementById("ownerBillNoteNo")) document.getElementById("ownerBillNoteNo").value = "";
-      if (document.getElementById("ownerBillHandoverAt")) document.getElementById("ownerBillHandoverAt").value = "";
-      if (document.getElementById("ownerBillReceiver")) document.getElementById("ownerBillReceiver").value = "";
-      if (document.getElementById("ownerBillLinkedEnqBadge")) document.getElementById("ownerBillLinkedEnqBadge").classList.add("hidden");
-      if (document.getElementById("ownerBillUtrWarning")) document.getElementById("ownerBillUtrWarning").classList.add("hidden");
-      updateCartCountBadge();
-      renderCatalogueGrid();
-      window.renderCartView();
+        renderSavedBillsHistory();
+  resetOwnerBillAndCartForm(true);
       showToast("Bill saved & synced to Cloud!", "💾");
     };
 
