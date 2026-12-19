@@ -2695,9 +2695,7 @@
             firebase.initializeApp(GHWS_FIREBASE_CONFIG);
           }
           db = firebase.firestore();
-          try {
-            db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
-          } catch (e) {}
+          
 
           updateStatusUi("☁️ Cloud Live", true);
           startLiveListeners();
