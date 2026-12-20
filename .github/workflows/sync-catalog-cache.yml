@@ -1,0 +1,42 @@
+name: Sync catalog_cache.json from Google Drive
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-cache:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Download catalog_cache.json from Drive
+        run: |
+          FILE_ID="1TDdsCwO-AgA1h7MzoRDua-GICsLs_J9o"
+          TARGET_CACHE_PATH="catalog_cache.json"
+          curl -fsSL "https://drive.google.com/uc?export=download&id=${FILE_ID}" -o /tmp/cache_download.json
+          python3 -c '
+          import json
+          with open("/tmp/cache_download.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          assert isinstance(data, (dict, list)), "Invalid JSON structure"
+          '
+          mkdir -p "$(dirname "$TARGET_CACHE_PATH")"
+          mv /tmp/cache_download.json "$TARGET_CACHE_PATH"
+
+      - name: Commit if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --staged --quiet; then
+            echo "No changes in catalog_cache.json"
+          else
+            git commit -m "chore: sync catalog_cache.json from Google Drive"
+            git push
+          fi
