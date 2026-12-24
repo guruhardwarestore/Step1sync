@@ -1,0 +1,182 @@
+<style>
+    :root {
+      --espresso-950: #1A100C;
+      --espresso-900: #241711;
+      --espresso-800: #2E1D15;
+      --espresso-700: #422B20;
+      --marigold-500: #F59E0B;
+      --marigold-400: #FBBF24;
+      --marigold-100: #FEF3C7;
+      --marigold-50:  #FFFBEB;
+      --cream-bg:     #FAF6F0;
+      --card-border:  #E7DDD0;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: var(--cream-bg);
+      color: #1C1410;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
+
+    body.customer-mode .owner-only,
+    body.customer-mode .owner-rate-box,
+    body.customer-mode .owner-detail-trigger,
+    body.customer-mode .owner-display-card {
+      display: none !important;
+    }
+
+    body.owner-mode .customer-only {
+      display: none !important;
+    }
+
+    .fk-bottom-nav {
+      background: #FFFFFF;
+      border-top: 2px solid #241711;
+      box-shadow: 0 -6px 20px rgba(28, 20, 16, 0.12);
+    }
+    body.customer-mode #bottomNavContainer {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    body.owner-mode #bottomNavContainer {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .fk-nav-tab {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      background: #FFFFFF;
+      color: #44403C;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      transition: all 0.15s ease;
+      cursor: pointer;
+    }
+    .fk-nav-tab::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 16%;
+      right: 16%;
+      height: 3px;
+      border-radius: 0 0 4px 4px;
+      background: transparent;
+      transition: background 0.15s ease;
+    }
+    .fk-nav-tab.fk-nav-active {
+      color: #241711;
+      font-weight: 900;
+      background: #FFFBEB;
+    }
+    .fk-nav-tab.fk-nav-active::before {
+      background: #F59E0B;
+    }
+
+    .prod-thumb {
+      width: 104px;
+      height: 104px;
+      border-radius: 14px;
+      border: 1.5px solid #D6C7B5;
+      background: #FFFFFF;
+      box-shadow: 0 2px 6px rgba(36, 23, 17, 0.06);
+    }
+
+    body.photo-grid-mode #productsGridContainer {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+    @media (min-width: 640px) {
+      body.photo-grid-mode #productsGridContainer {
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+      }
+    }
+    body.photo-grid-mode .prod-card-top {
+      flex-direction: column !important;
+      align-items: stretch !important;
+    }
+    body.photo-grid-mode .prod-thumb {
+      width: 100% !important;
+      height: 144px !important;
+      border-radius: 12px !important;
+    }
+
+    body.compact-cards .prod-thumb {
+      width: 68px !important;
+      height: 68px !important;
+      border-radius: 10px !important;
+    }
+    body.compact-cards .prod-card {
+      padding: 0.6rem !important;
+      gap: 0.45rem !important;
+    }
+
+    .owner-rate-box {
+      background: linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 100%);
+      border: 1.5px solid #F59E0B;
+    }
+
+    /* Compressed Login Logo Banner (Preserves Blue Sky Wave & Full Tree Top) */
+    .ghws-logo-banner {
+      background: #FFF236;
+      border: 2px solid #F59E0B;
+      border-radius: 16px;
+      overflow: hidden;
+      width: 100%;
+      height: 150px;
+    }
+    .ghws-logo-banner img {
+      width: 100%;
+      height: 100%;
+      object-fit: fill;
+      display: block;
+    }
+
+    .neo-enquiry-card {
+      background: #FFFFFF;
+      border: 3px solid #241711;
+      border-left-width: 7px;
+      border-left-color: #241711;
+      border-radius: 18px;
+      box-shadow: 0 4px 12px rgba(36, 23, 17, 0.10);
+      transition: all 0.2s ease;
+    }
+    .neo-enquiry-card.neo-action-card {
+      border-color: #241711;
+      border-left-width: 7px;
+      border-left-color: #DC2626;
+      box-shadow: 0 5px 15px rgba(36, 23, 17, 0.14);
+    }
+    .neo-enquiry-card.neo-expanded {
+      background: #FFFDF7;
+      border: 3.5px solid #241711;
+      border-left-width: 8px;
+      border-left-color: #F59E0B;
+      box-shadow: 0 12px 28px rgba(36, 23, 17, 0.20), 0 0 0 4px #FDE68A;
+    }
+    .neo-expanded-header {
+      background: linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%);
+      border-bottom: 2.5px solid #241711;
+    }
+    .neo-expanded-body {
+      background: #FFFFFF;
+    }
+
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-thumb { background: #B8A99A; border-radius: 9999px; }
+
+    @media print {
+      header, nav, #globalToast, .no-print { display: none !important; }
+      body { background: #FFFFFF !important; }
+      main { padding-top: 12px !important; padding-bottom: 12px !important; }
+    }
+  </style>
