@@ -76,3 +76,72 @@
         }
         return false;
       }
+const blocked = getBlockedList();
+      if (blocked.includes(mobile)) {
+        if (errTxt) errTxt.textContent = "Access denied";
+        if (errBox) errBox.classList.remove("hidden");
+        return false;
+      }
+
+      const deviceId = getOrCreateDeviceId();
+      const customers = getCustomersList();
+      const verified = getVerifiedList();
+      const nowStr = new Date().toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+      const idx = customers.findIndex(c => c.phone === mobile);
+      const isAlreadyVerified = verified.includes(mobile);
+      let custRecord;
+      if (idx >= 0) {
+        if (custName) customers[idx].name = custName;
+        customers[idx].lastLogin = nowStr;
+        customers[idx].loginCount = (customers[idx].loginCount || 1) + 1;
+        customers[idx].verified = isAlreadyVerified;
+        customers[idx].deviceId = customers[idx].deviceId || deviceId;
+        custRecord = customers[idx];
+      } else {
+        custRecord = {
+          phone: mobile,
+          name: custName || "Customer",
+          firstLogin: nowStr,
+          lastLogin: nowStr,
+          loginCount: 1,
+          verified: isAlreadyVerified,
+          deviceId: deviceId
+        };
+        customers.unshift(custRecord);
+      }
+      writeJson(KEYS.CUSTOMERS, customers);
+      GhwsFirebaseSync.pushCustomerRecord(custRecord, false, isAlreadyVerified);
+      updateSettingsCustomerBadge();
+
+      enterAppSession({
+        role: "customer",
+        phone: mobile,
+        name: custName || (idx >= 0 ? customers[idx].name : "Customer"),
+        deviceId: custRecord.deviceId
+      });
+      return false;
+    };
+
+    window.backToMobileInput = function () {
+      document.getElementById("loginStepOwnerPin").classList.add("hidden");
+      document.getElementById("loginStepMobile").classList.remove("hidden");
+      document.getElementById("loginPinError").classList.add("hidden");
+    };
+
+    window.verifyOwnerPassword = function (ev) {
+      if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+
+      const cfg = getAppConfig();
+      const pinInput = document.getElementById("ownerPasswordInput");
+      const entered = String(pinInput ? pinInput.value : "").trim();
+      const pinErr = document.getElementById("loginPinError");
+
+      if (entered !== String(cfg.ownerPin || DEFAULT_OWNER_PIN)) {
+        pinErr.textContent = "Incorrect PIN! Please try again.";
+        pinErr.classList.remove("hidden");
+        if (pinInput) {
+          pinInput.value = "";
+          pinInput.focus();
+        }
+        return false;
+      }
