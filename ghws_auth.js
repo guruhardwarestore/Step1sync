@@ -128,31 +128,63 @@ const blocked = getBlockedList();
       document.getElementById("loginPinError").classList.add("hidden");
     };
 
-    window.verifyOwnerPassword = function (ev) {
-      if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+const OWNER_AUTH_EMAIL = "rekeysaluja@gmail.com"; 
 
-      const cfg = getAppConfig();
-      const pinInput = document.getElementById("ownerPasswordInput");
-      const entered = String(pinInput ? pinInput.value : "").trim();
-      const pinErr = document.getElementById("loginPinError");
+async function ensureOwnerFirebaseAuth(email, password) {
+  if (typeof firebase === "undefined" || !firebase.auth) {
+    return { ok: false, reason: "Firebase Auth SDK not loaded." };
+  }
+  const auth = firebase.auth();
+  if (auth.currentUser && auth.currentUser.email === email) {
+    return { ok: true, user: auth.currentUser };
+  }
+  try {
+    await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+    const cred = await auth.signInWithEmailAndPassword(email, password);
+    return { ok: true, user: cred.user };
+  } catch (err) {
+    return { ok: false, reason: (err && err.message) || "Firebase sign-in failed." };
+  }
+}
 
-      if (entered !== String(cfg.ownerPin || DEFAULT_OWNER_PIN)) {
-        pinErr.textContent = "Incorrect PIN! Please try again.";
-        pinErr.classList.remove("hidden");
-        if (pinInput) {
-          pinInput.value = "";
-          pinInput.focus();
-        }
-        return false;
-      }
-pinErr.classList.add("hidden");
-      enterAppSession({
-        role: "owner",
-        phone: OWNER_MOBILE_NUMBER,
-        name: "Guru Hardware Store (Owner)"
-      });
+window.verifyOwnerPassword = async function (ev) {
+  if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+
+  const cfg = getAppConfig();
+  const pinInput = document.getElementById("ownerPasswordInput");
+  const enteredPin = String(pinInput ? pinInput.value : "").trim();
+  const pinErr = document.getElementById("loginPinError");
+
+  if (enteredPin !== String(cfg.ownerPin || DEFAULT_OWNER_PIN)) {
+    pinErr.textContent = "Incorrect PIN! Please try again.";
+    pinErr.classList.remove("hidden");
+    if (pinInput) {
+      pinInput.value = "";
+      pinInput.focus();
+    }
+    return false;
+  }
+
+  const auth = (typeof firebase !== "undefined" && firebase.auth) ? firebase.auth() : null;
+  if (!auth || !auth.currentUser) {
+    const email = window.prompt("Enter Owner Firebase Auth Email:", OWNER_AUTH_EMAIL) || "";
+    const password = window.prompt("Enter Owner Firebase Auth Password (first-time device sign-in):") || "";
+    const res = await ensureOwnerFirebaseAuth(email.trim(), password);
+    if (!res.ok) {
+      pinErr.textContent = `Cloud Auth required: ${res.reason}`;
+      pinErr.classList.remove("hidden");
       return false;
-    };
+    }
+  }
+
+  pinErr.classList.add("hidden");
+  enterAppSession({
+    role: "owner",
+    phone: OWNER_MOBILE_NUMBER,
+    name: "Guru Hardware Store (Owner)"
+  });
+  return false;
+};
 
     function enterAppSession(session, isRestore = false) {
       currentSession = session;
