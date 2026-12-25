@@ -309,7 +309,7 @@
       return next;
     }
 
-
+// ======================================================================
 // PART E1: FIREBASE CLOUD FIRESTORE LIVE SYNC MODULE
     // =====================================================================
     const GHWS_FIREBASE_CONFIG = {
@@ -744,3 +744,82 @@ function refreshEnquiriesFromServer() {
       if (name && d.toLowerCase() === String(name).trim().toLowerCase()) return "";
       return d;
     }
+
+    // =====================================================================
+    // PART E2: 4-STATE SMART STOCK PARSER (IN STOCK / LOW STOCK / OUT OF STOCK / ON THE WAY)
+    // =====================================================================
+    const LOW_STOCK_THRESHOLD = 5;
+
+    function parseStockStatusValue(rawCell) {
+      if (rawCell === undefined || rawCell === null) {
+        return { state: "on_the_way", qty: null, raw: "" };
+      }
+      const cleaned = String(rawCell)
+        .replace(/[\u00A0\u2000-\u200D\uFEFF]+/g, " ")
+        .trim();
+
+      if (
+        cleaned === "" ||
+        cleaned === "-" ||
+        cleaned === "—" ||
+        cleaned === "–" ||
+        /^(na|n\/a|null|nil|blank|on\s*the\s*way|in\s*transit|transit|coming\s*soon)$/i.test(cleaned)
+      ) {
+        return { state: "on_the_way", qty: null, raw: cleaned };
+      }
+
+      const numMatch = cleaned.match(/-?\d+(?:\.\d+)?/);
+      if (numMatch) {
+        const num = parseFloat(numMatch[0]);
+        if (!isNaN(num)) {
+          if (num <= 0) {
+            return { state: "zero", qty: 0, raw: cleaned };
+          }
+          if (num <= LOW_STOCK_THRESHOLD) {
+            return { state: "low_stock", qty: num, raw: cleaned };
+          }
+          return { state: "in_stock", qty: num, raw: cleaned };
+        }
+      }
+
+      if (/out\s*of\s*stock|no\s*stock/i.test(cleaned)) {
+        return { state: "zero", qty: 0, raw: cleaned };
+      }
+      if (/low\s*stock/i.test(cleaned)) {
+        return { state: "low_stock", qty: 3, raw: cleaned };
+      }
+      if (/in\s*stock|available/i.test(cleaned)) {
+        return { state: "in_stock", qty: 10, raw: cleaned };
+      }
+
+      return { state: "on_the_way", qty: null, raw: "" };
+    }
+
+    function getProductStockState(p) {
+      if (p && p.stockRaw !== undefined && String(p.stockRaw).trim() !== "") {
+        return parseStockStatusValue(p.stockRaw);
+      }
+      if (p && (p.s === null || p.s === undefined || p.s === "")) {
+        return { state: "on_the_way", qty: null, raw: "" };
+      }
+      const n = Number(p.s);
+      if (isNaN(n)) return { state: "on_the_way", qty: null, raw: "" };
+      if (n <= 0) return { state: "zero", qty: 0, raw: "0" };
+      if (n <= LOW_STOCK_THRESHOLD) return { state: "low_stock", qty: n, raw: String(n) };
+      return { state: "in_stock", qty: n, raw: String(n) };
+    }
+
+    function getStoreGeneralWhatsAppUrl() {
+      const custName = (currentSession && currentSession.name && currentSession.name !== "Customer")
+        ? ` (${currentSession.name})`
+        : "";
+      const msg = `Hello Guru Hardware Store${custName}, I would like to enquire about hardware items & availability.`;
+      return `https://wa.me/${OWNER_WHATSAPP_WA}?text=${encodeURIComponent(msg)}`;
+    }
+
+    window.prepareStoreWhatsAppLink = function (anchorEl) {
+      if (anchorEl) {
+        anchorEl.href = getStoreGeneralWhatsAppUrl();
+      }
+      return true;
+    };
