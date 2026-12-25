@@ -145,3 +145,146 @@ const blocked = getBlockedList();
         }
         return false;
       }
+pinErr.classList.add("hidden");
+      enterAppSession({
+        role: "owner",
+        phone: OWNER_MOBILE_NUMBER,
+        name: "Guru Hardware Store (Owner)"
+      });
+      return false;
+    };
+
+    function enterAppSession(session, isRestore = false) {
+      currentSession = session;
+      writeJson(KEYS.SESSION, session);
+      document.getElementById("loginScreen").classList.add("hidden");
+      document.getElementById("appShell").classList.remove("hidden");
+
+      const bottomWaAnchor = document.getElementById("navBtnCustomerWhatsApp");
+      if (bottomWaAnchor) bottomWaAnchor.href = getStoreGeneralWhatsAppUrl();
+
+      if (session.role === "owner") {
+        window.switchAppViewMode("owner");
+        if (!isRestore) showToast("Welcome back, Owner! Exact stock quantity & Column L Display card active.", "👑");
+      } else {
+        window.switchAppViewMode("customer");
+        document.getElementById("customerMobileDisplay").textContent = `+91 ${session.phone}`;
+        document.getElementById("cartCustomerPhone").value = session.phone;
+        if (session.name && session.name !== "Customer") {
+          document.getElementById("cartCustomerName").value = session.name;
+        }
+        document.getElementById("custEstHeaderPhone").textContent = session.phone;
+        const custCartNameEl = document.getElementById("custCartMandatoryName");
+        if (custCartNameEl && session.name && session.name !== "Customer") {
+          custCartNameEl.value = session.name;
+        }
+        if (!isRestore) showToast(`Welcome to Guru Hardware Store (+91 ${session.phone})`, "🛒");
+      }
+
+      updateSettingsCustomerBadge();
+      updateEnquiryBadges();
+      updateCustomerEstimateBadges();
+      renderCatalogueGrid();
+      startThirtySecondAutoSync();
+    }
+
+    window.logoutSession = function () {
+      window.closeTenRupeeLiveCameraModal();
+      if (autoSyncTimerId) {
+        clearInterval(autoSyncTimerId);
+        autoSyncTimerId = null;
+      }
+      currentSession = null;
+      try { localStorage.removeItem(KEYS.SESSION); } catch (e) {}
+      cart = [];
+      expandedCardIds.clear();
+      window.closeSettingsModal();
+      document.getElementById("appShell").classList.add("hidden");
+      document.getElementById("loginScreen").classList.remove("hidden");
+      window.backToMobileInput();
+      document.getElementById("loginMobileError").classList.add("hidden");
+      showToast("Logged out successfully.", "👋");
+    };
+
+    window.switchAppViewMode = function (mode) {
+      const isOwner = mode === "owner" && currentSession && currentSession.role === "owner";
+      document.body.classList.toggle("owner-mode", isOwner);
+      document.body.classList.toggle("customer-mode", !isOwner);
+
+      const badge = document.getElementById("activeRoleBadge");
+      if (badge) badge.textContent = isOwner ? "OWNER" : "CUSTOMER";
+
+      const previewBanner = document.getElementById("ownerCustomerPreviewBanner");
+      const backBtnHeader = document.getElementById("btnOwnerBackHeader");
+      if (currentSession && currentSession.role === "owner" && !isOwner) {
+        if (previewBanner) previewBanner.classList.remove("hidden");
+        if (backBtnHeader) backBtnHeader.classList.remove("hidden");
+      } else {
+        if (previewBanner) previewBanner.classList.add("hidden");
+        if (backBtnHeader) backBtnHeader.classList.add("hidden");
+      }
+
+      const btnO = document.getElementById("btnGridOwner");
+      const btnC = document.getElementById("btnGridCustomer");
+      if (btnO && btnC) {
+        btnO.className = isOwner
+          ? "relative w-8 h-7 rounded-lg bg-[#F59E0B] text-[#1A100C] font-black text-xs flex items-center justify-center transition cursor-pointer"
+          : "relative w-8 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-amber-100 font-black text-xs flex items-center justify-center transition cursor-pointer";
+        btnC.className = !isOwner
+          ? "w-8 h-7 rounded-lg bg-[#F59E0B] text-[#1A100C] font-black text-xs flex items-center justify-center transition cursor-pointer"
+          : "w-8 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-amber-100 font-black text-xs flex items-center justify-center transition cursor-pointer";
+      }
+
+      const bottomCartTabText = document.getElementById("bottomCartTabText");
+      const cartSectionTitle = document.getElementById("cartSectionTitle");
+      const cartSectionSubtitle = document.getElementById("cartSectionSubtitle");
+      if (bottomCartTabText) bottomCartTabText.textContent = isOwner ? "BILL" : "CART";
+      if (cartSectionTitle) cartSectionTitle.textContent = isOwner ? "🧾 Owner Bill & Rate Builder" : "🛒 Your Selected Items";
+      if (cartSectionSubtitle) {
+        cartSectionSubtitle.textContent = isOwner
+          ? "Select rate tiers (1: RTL H, 2: RTL L, 3: WS), record UTR / ₹10 Note OTP / Handover, or share Bill PDF on WhatsApp."
+          : "Review your selected items and quantities, then tap Ask Quotation.";
+      }
+
+      updateEnquiryBadges();
+      updateCustomerEstimateBadges();
+      window.switchBottomNav("catalogue");
+      renderCatalogueGrid();
+      window.renderCartView();
+    };
+
+    window.switchBottomNav = function (tab) {
+      activeBottomNav = tab;
+      const isOwnerMode = document.body.classList.contains("owner-mode");
+
+      const viewCat = document.getElementById("viewCatalogueSection");
+      const viewCustEst = document.getElementById("viewCustomerEstimatesSection");
+      const viewEnq = document.getElementById("viewEnquiriesSection");
+      const viewCart = document.getElementById("viewCartSection");
+      if (viewCat) viewCat.classList.toggle("hidden", tab !== "catalogue");
+      if (viewCustEst) viewCustEst.classList.toggle("hidden", !(tab === "estimates" && !isOwnerMode));
+      if (viewEnq) viewEnq.classList.toggle("hidden", !(tab === "enquiries" && isOwnerMode));
+      if (viewCart) viewCart.classList.toggle("hidden", tab !== "cart");
+
+      const setBtnStyle = (id, active) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.toggle("fk-nav-active", Boolean(active));
+      };
+
+      setBtnStyle("navBtnCatalogue", tab === "catalogue");
+      setBtnStyle("navBtnCustomerEstimates", tab === "estimates");
+      setBtnStyle("navBtnEnquiries", tab === "enquiries");
+      setBtnStyle("navBtnCart", tab === "cart");
+
+      if (tab === "catalogue") renderCatalogueGrid();
+      if (tab === "estimates") renderCustomerEstimatesPage();
+      if (tab === "enquiries") renderEnquiriesPage();
+        if (tab === "enquiries" || tab === "estimates") {
+    if (typeof GhwsFirebaseSync !== "undefined" && typeof GhwsFirebaseSync.refreshEnquiriesFromServer === "function") {
+      GhwsFirebaseSync.refreshEnquiriesFromServer();
+    }
+        }
+      
+      if (tab === "cart") window.renderCartView();
+    };
