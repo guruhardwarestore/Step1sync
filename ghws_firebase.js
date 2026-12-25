@@ -312,13 +312,14 @@
 // ======================================================================
 // PART E1: FIREBASE CLOUD FIRESTORE LIVE SYNC MODULE
     // =====================================================================
-    const GHWS_FIREBASE_CONFIG = {
-      apiKey: "AIzaSyDh90LsuTKadBet1Y0yjAUly913N3URQvg",
-      authDomain: "ghws-app.firebaseapp.com",
-      projectId: "ghws-app",
-      storageBucket: "ghws-app.firebasestorage.app",
-      messagingSenderId: "905208329473",
-      appId: "1:905208329473:web:d5caacaf6b93c02a16d700"
+    const firebaseConfig = {
+  apiKey: "AIzaSyDh9OlsuTKadBet1Y0yjAUly913N3UrQvg",
+  authDomain: "ghws-app.firebaseapp.com",
+  databaseURL: "https://ghws-app-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "ghws-app",
+  storageBucket: "ghws-app.firebasestorage.app",
+  messagingSenderId: "905208329473",
+  appId: "1:905208329473:web:d5caacaf5b93c02a16d700"
     };
 
     const GhwsFirebaseSync = (function () {
