@@ -136,7 +136,7 @@ async function ensureOwnerFirebaseAuth(email, password) {
   }
     if ((!firebase.apps || firebase.apps.length === 0) && typeof GHWS_FIREBASE_CONFIG !== "undefined") {
   firebase.initializeApp(GHWS_FIREBASE_CONFIG);
-    
+    }
   const auth = firebase.auth();
   if (auth.currentUser && auth.currentUser.email === email) {
     return { ok: true, user: auth.currentUser };
