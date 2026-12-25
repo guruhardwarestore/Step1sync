@@ -308,3 +308,104 @@
       }
       return next;
     }
+
+
+// PART E1: FIREBASE CLOUD FIRESTORE LIVE SYNC MODULE
+    // =====================================================================
+    const GHWS_FIREBASE_CONFIG = {
+      apiKey: "AIzaSyDh90LsuTKadBet1Y0yjAUly913N3URQvg",
+      authDomain: "ghws-app.firebaseapp.com",
+      projectId: "ghws-app",
+      storageBucket: "ghws-app.firebasestorage.app",
+      messagingSenderId: "905208329473",
+      appId: "1:905208329473:web:d5caacaf6b93c02a16d700"
+    };
+
+    const GhwsFirebaseSync = (function () {
+      let db = null;
+      let isConnected = false;
+      let statusLabel = "☁️ Connecting...";
+      let unsubscribers = [];
+
+      function updateStatusUi(label, connected) {
+        statusLabel = label;
+        isConnected = connected;
+        const pill = document.getElementById("firebaseCloudStatusPill");
+        if (pill) {
+          pill.textContent = label;
+          pill.className = connected
+            ? "text-[9px] font-black px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/50 text-emerald-300 shrink-0"
+            : "text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-950/90 border border-amber-500/50 text-amber-300 shrink-0";
+        }
+      }
+
+      function init() {
+        try {
+          if (typeof firebase === "undefined" || !firebase.initializeApp) {
+            updateStatusUi("☁️ Local Mode", false);
+            return false;
+          }
+          if (!firebase.apps || firebase.apps.length === 0) {
+            firebase.initializeApp(GHWS_FIREBASE_CONFIG);
+          }
+          db = firebase.firestore();
+          
+
+          updateStatusUi("☁️ Cloud Live", true);
+          startLiveListeners();
+          return true;
+        } catch (err) {
+          updateStatusUi("☁️ Local Mode", false);
+          return false;
+        }
+      }
+
+      function startLiveListeners() {
+        if (!db) return;
+        unsubscribers.forEach(u => { try { u(); } catch (e) {} });
+        unsubscribers = [];
+
+        const unsubEnq = db.collection("ghws_enquiries").onSnapshot(
+          (snap) => {
+            const isFromServer = !snap.metadata || !snap.metadata.fromCache;
+            updateStatusUi(isFromServer ? "☁️ Cloud Live" : "☁️ Cached / Offline", isFromServer);
+            const cloudMap = new Map();
+            snap.forEach(doc => {
+              const data = doc.data();
+              if (data && data.id) cloudMap.set(data.id, data);
+            });
+            const localList = getEnquiriesList();
+            const mergedMap = new Map();
+            localList.forEach(item => {
+              if (item && item.id) mergedMap.set(item.id, item);
+            });
+            cloudMap.forEach((cloudVal, key) => {
+              const localVal = mergedMap.get(key);
+              if (!localVal) {
+                mergedMap.set(key, cloudVal);
+              } else {
+                const localUpdated = Number(localVal._updatedTs || localVal._ts || 0);
+                const cloudUpdated = Number(cloudVal._updatedTs || cloudVal._ts || 0);
+                const base = cloudUpdated >= localUpdated ? Object.assign({}, localVal, cloudVal) : Object.assign({}, cloudVal, localVal);
+                base.utrRef = base.utrRef || localVal.utrRef || cloudVal.utrRef || "";
+                base.paymentProofPhoto = base.paymentProofPhoto || localVal.paymentProofPhoto || cloudVal.paymentProofPhoto || "";
+                base.tenRupeeNoteNo = base.tenRupeeNoteNo || localVal.tenRupeeNoteNo || cloudVal.tenRupeeNoteNo || "";
+                base.tenRupeeNotePhoto = base.tenRupeeNotePhoto || localVal.tenRupeeNotePhoto || cloudVal.tenRupeeNotePhoto || "";
+                base.ownerCollectedNotePhoto = base.ownerCollectedNotePhoto || localVal.ownerCollectedNotePhoto || cloudVal.ownerCollectedNotePhoto || "";
+                base.receiverName = base.receiverName || localVal.receiverName || cloudVal.receiverName || "";
+                base.receiverPhone = base.receiverPhone || localVal.receiverPhone || cloudVal.receiverPhone || "";
+                base.dispatchTransportName = base.dispatchTransportName || localVal.dispatchTransportName || cloudVal.dispatchTransportName || "";
+                base.dispatchLrNo = base.dispatchLrNo || localVal.dispatchLrNo || cloudVal.dispatchLrNo || "";
+                base.dispatchReceiptPhoto = base.dispatchReceiptPhoto || localVal.dispatchReceiptPhoto || cloudVal.dispatchReceiptPhoto || "";
+                base.bankAccountVerified = Boolean(localVal.bankAccountVerified || cloudVal.bankAccountVerified);
+                base.tenRupeeNoteVerified = Boolean(localVal.tenRupeeNoteVerified || cloudVal.tenRupeeNoteVerified);
+                base.deliveryDone = Boolean(localVal.deliveryDone || cloudVal.deliveryDone);
+                base.loadedToBill = Boolean(localVal.loadedToBill || cloudVal.loadedToBill);
+                base.customerSeenAt = base.customerSeenAt || cloudVal.customerSeenAt || localVal.customerSeenAt || "";
+                if (localVal.stage === "BILLED" || cloudVal.stage === "BILLED") base.stage = "BILLED";
+                if ((!base.items || base.items.length === 0) && Array.isArray(localVal.items) && localVal.items.length > 0) {
+                  base.items = localVal.items;
+                }
+                mergedMap.set(key, base);
+              }
+            });
