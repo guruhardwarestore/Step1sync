@@ -167,3 +167,144 @@
     let tenRupeeCameraStream = null;
     let activeCameraTargetEstId = "";
     let activeCameraPurpose = "note";
+
+
+    // =====================================================================
+    // PART E: STORAGE HELPERS & CONFIGURATION
+    // =====================================================================
+    function readJson(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return fallback;
+        return JSON.parse(raw);
+      } catch (e) {
+        return fallback;
+      }
+    }
+
+    function writeJson(key, val) {
+      try {
+        localStorage.setItem(key, JSON.stringify(val));
+      } catch (e) {}
+    }
+
+    function extractDriveFileId(input) {
+      if (!input) return "";
+      const trimmed = String(input).trim();
+      const m1 = trimmed.match(/\/file\/d\/([a-zA-Z0-9-_]+)/);
+      if (m1 && m1[1]) return m1[1];
+      const m2 = trimmed.match(/[?&]id=([a-zA-Z0-9-_]+)/);
+      if (m2 && m2[1]) return m2[1];
+      const m3 = trimmed.match(/\/d\/([a-zA-Z0-9-_]+)/);
+      if (m3 && m3[1]) return m3[1];
+      if (/^[a-zA-Z0-9-_]{20,}$/.test(trimmed)) return trimmed;
+      return "";
+    }
+
+    function extractSheetInfo(input) {
+      if (!input) return { id: "", isDriveFile: false };
+      const trimmed = input.trim();
+      const pubMatch = trimmed.match(/\/spreadsheets\/d\/e\/([a-zA-Z0-9-_]+)/);
+      if (pubMatch && pubMatch[1]) return { id: pubMatch[1], isDriveFile: false };
+      const sheetMatch = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+      if (sheetMatch && sheetMatch[1]) return { id: sheetMatch[1], isDriveFile: false };
+      const driveFileMatch = trimmed.match(/\/file\/d\/([a-zA-Z0-9-_]+)/);
+      if (driveFileMatch && driveFileMatch[1]) return { id: driveFileMatch[1], isDriveFile: true };
+      const openIdMatch = trimmed.match(/[?&]id=([a-zA-Z0-9-_]+)/);
+      if (openIdMatch && openIdMatch[1]) return { id: openIdMatch[1], isDriveFile: trimmed.includes("drive.google.com") };
+      if (/^[a-zA-Z0-9-_]{20,}$/.test(trimmed)) return { id: trimmed, isDriveFile: false };
+      return { id: "", isDriveFile: false };
+    }
+
+    const QUOTE_VALIDITY_MS = 48 * 60 * 60 * 1000;
+
+    function getAppConfig() {
+      const prev = readJson(KEYS.CONFIG, null) || readJson("ghws_v17_config", null) || readJson("ghws_v16_config", null) || readJson("ghws_v15_config", null) || readJson("ghws_v13_config", {});
+      const lockedDriveUrl = (prev && prev.driveXlsxUrl && String(prev.driveXlsxUrl).trim())
+        ? String(prev.driveXlsxUrl).trim()
+        : PERMANENT_DRIVE_XLSX_URL;
+      const lockedDriveId = (prev && prev.driveXlsxFileId && String(prev.driveXlsxFileId).trim())
+        ? String(prev.driveXlsxFileId).trim()
+        : (extractDriveFileId(lockedDriveUrl) || PERMANENT_DRIVE_XLSX_ID);
+
+      return Object.assign({
+        sheetId: (prev && prev.sheetId) || DEFAULT_SHEET_ID,
+        sheetTab: LOCKED_RATE_TAB,
+        isDriveFileLink: Boolean(prev && prev.isDriveFileLink),
+        driveXlsxUrl: lockedDriveUrl,
+        driveXlsxFileId: lockedDriveId,
+        driveLinkLocked: (prev && prev.driveLinkLocked !== undefined) ? Boolean(prev.driveLinkLocked) : true,
+        upiId: (prev && prev.upiId !== undefined) ? String(prev.upiId).trim() : "",
+        ownerPin: (prev && prev.ownerPin) || DEFAULT_OWNER_PIN
+      }, prev || {}, {
+        sheetTab: LOCKED_RATE_TAB,
+        driveXlsxUrl: lockedDriveUrl,
+        driveXlsxFileId: lockedDriveId
+      });
+    }
+
+    function isEstimateExpired(enq) {
+      if (!enq) return false;
+      if (enq.stage === "EXPIRED") return true;
+      if (enq.stage !== "ESTIMATE_SEND") return false;
+      const sentTs = Number(enq.estimateSentTs || 0);
+      if (!sentTs) return false;
+      return (Date.now() - sentTs) > QUOTE_VALIDITY_MS;
+    }
+
+    function getEstimateRemainingLabel(enq) {
+      if (!enq || enq.stage !== "ESTIMATE_SEND") return "";
+      const sentTs = Number(enq.estimateSentTs || 0);
+      if (!sentTs) return "Valid for 48 hrs";
+      const rem = QUOTE_VALIDITY_MS - (Date.now() - sentTs);
+      if (rem <= 0) return "EXPIRED";
+      const hrs = Math.floor(rem / (1000 * 60 * 60));
+      const mins = Math.floor((rem % (1000 * 60 * 60)) / (1000 * 60));
+      return `${hrs}h ${mins}m left (48h validity)`;
+    }
+
+    async function verifyEstimateQrScreenshotOCR(dataUrl, expectedUpiId) {
+      const cleanExpected = String(expectedUpiId || "").trim().toLowerCase().replace(/\s+/g, "");
+      if (!cleanExpected) {
+        return { ok: false, reason: "Store Online App Estimate UPI ID is not configured yet. Please contact store." };
+      }
+      if (typeof Tesseract === "undefined" || !Tesseract.recognize) {
+        return { ok: false, reason: "OCR verification module unavailable. Please check internet connection and retry." };
+      }
+      try {
+        const res = await Tesseract.recognize(dataUrl, "eng");
+        const raw = (res && res.data && res.data.text) ? res.data.text : "";
+        const compact = raw.toLowerCase().replace(/\s+/g, "");
+        if (compact.length < 20) {
+          return { ok: false, reason: "Screenshot is blurry or unreadable. Please upload a full, clear payment screenshot." };
+        }
+        const prefix = cleanExpected.split("@")[0] || "";
+        if (!compact.includes(cleanExpected) && !(prefix.length >= 6 && compact.includes(prefix))) {
+          return { ok: false, reason: `Official Estimate UPI ID (${expectedUpiId}) was NOT detected in this screenshot. Only payments made to the Online Estimate QR/UPI ID are allowed.` };
+        }
+        return { ok: true, reason: `Verified on Official Online Estimate QR (${expectedUpiId}).` };
+      } catch (err) {
+        return { ok: false, reason: "Could not read screenshot clearly. Please upload a sharp, uncropped payment screenshot." };
+      }
+    }
+
+    function saveAppConfig(partial, fromCloud = false) {
+      const current = getAppConfig();
+      const nextUrl = partial.driveXlsxUrl !== undefined
+        ? (String(partial.driveXlsxUrl).trim() || PERMANENT_DRIVE_XLSX_URL)
+        : current.driveXlsxUrl;
+      const nextId = partial.driveXlsxFileId !== undefined
+        ? (String(partial.driveXlsxFileId).trim() || extractDriveFileId(nextUrl) || PERMANENT_DRIVE_XLSX_ID)
+        : (extractDriveFileId(nextUrl) || current.driveXlsxFileId);
+
+      const next = Object.assign({}, current, partial, {
+        sheetTab: LOCKED_RATE_TAB,
+        driveXlsxUrl: nextUrl,
+        driveXlsxFileId: nextId
+      });
+      writeJson(KEYS.CONFIG, next);
+      if (!fromCloud && typeof GhwsFirebaseSync !== "undefined") {
+        GhwsFirebaseSync.pushConfig(next);
+      }
+      return next;
+    }
