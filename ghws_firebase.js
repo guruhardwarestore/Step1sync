@@ -409,3 +409,127 @@
                 mergedMap.set(key, base);
               }
             });
+
+              if (mergedMap.size > 0) {
+              const merged = Array.from(mergedMap.values()).sort((a, b) => (b._ts || 0) - (a._ts || 0));
+              writeJson(KEYS.ENQUIRIES, merged);
+              writeJson("ghws_v17_enquiries", merged);
+              updateEnquiryBadges();
+              updateCustomerEstimateBadges();
+              if (activeBottomNav === "enquiries") renderEnquiriesPage();
+              if (activeBottomNav === "estimates") {
+                renderCustomerEstimatesPage();
+                if (currentSession && currentSession.role === "customer") {
+                  const deliveredNow = Array.from(cloudMap.values()).find(e => e.customerPhone === currentSession.phone && e.deliveryDone && e.deliveryDoneMessage);
+                  if (deliveredNow) {
+                    showToast(`✅ Delivery Done for ${deliveredNow.id}!`, "🚚");
+                  }
+                }
+              }
+            }
+          },
+          () => {
+            updateStatusUi("☁️ Local Mode", false);
+          }
+        );
+        unsubscribers.push(unsubEnq);
+
+        const unsubCust = db.collection("ghws_customers").onSnapshot(
+          (snap) => {
+            const custList = [];
+            const blockedList = [];
+            const verifiedList = [];
+            snap.forEach(doc => {
+              const d = doc.data();
+              if (!d || !d.phone) return;
+              if (d.blocked) blockedList.push(d.phone);
+              if (d.verified && !d.blocked) verifiedList.push(d.phone);
+              if (d.name && d.name !== "Blocked Number") {
+                custList.push({
+                  phone: d.phone,
+                  name: d.name,
+                  firstLogin: d.firstLogin || "",
+                  lastLogin: d.lastLogin || "",
+                  loginCount: d.loginCount || 1,
+                  verified: Boolean(d.verified && !d.blocked),
+                  deviceId: d.deviceId || ""
+                });
+              }
+            });
+            if (snap.size > 0) {
+              writeJson(KEYS.CUSTOMERS, custList);
+              writeJson(KEYS.BLOCKED, blockedList);
+              writeJson(KEYS.VERIFIED, verifiedList);
+              updateSettingsCustomerBadge();
+              if (!document.getElementById("ownerSettingsModal").classList.contains("hidden")) {
+                window.renderSettingsCustomersList();
+              }
+              if (activeBottomNav === "enquiries") renderEnquiriesPage();
+              if (currentSession && currentSession.role === "customer" && blockedList.includes(currentSession.phone)) {
+                showToast("Access denied", "🚫");
+                window.logoutSession();
+              }
+            }
+          },
+          () => {}
+        );
+        unsubscribers.push(unsubCust);
+
+        const unsubBills = db.collection("ghws_bills").onSnapshot(
+          (snap) => {
+            const localBills = getSavedBillsList();
+            const billMap = new Map();
+            localBills.forEach(b => { if (b && b.id) billMap.set(b.id, b); });
+            const cloudIds = new Set();
+            snap.forEach(doc => {
+              const d = doc.data();
+              if (d && d.id) {
+                cloudIds.add(d.id);
+                const prev = billMap.get(d.id) || {};
+                billMap.set(d.id, Object.assign({}, prev, d));
+              }
+            });
+            localBills.forEach(b => {
+              if (b && b.id && !cloudIds.has(b.id)) pushBill(b);
+            });
+            if (billMap.size > 0) {
+              const bills = Array.from(billMap.values()).sort((a, b) => (b._ts || 0) - (a._ts || 0));
+              writeJson(KEYS.BILLS, bills);
+              if (activeBottomNav === "cart" && document.body.classList.contains("owner-mode")) {
+                renderSavedBillsHistory();
+              }
+            }
+          },
+          () => {}
+        );
+        unsubscribers.push(unsubBills);
+
+        const unsubCfg = db.collection("ghws_meta").doc("config").onSnapshot(
+          (doc) => {
+            if (doc.exists) {
+              const remote = doc.data() || {};
+              saveAppConfig(remote, true);
+            }
+          },
+          () => {}
+        );
+        unsubscribers.push(unsubCfg);
+      }
+
+      function pushEnquiry(enqObj) {
+        if (!db || !enqObj || !enqObj.id) return;
+        const payload = Object.assign({}, enqObj, {
+          _ts: enqObj._ts || Date.now(),
+          _updatedTs: enqObj._updatedTs || Date.now()
+        });
+        db.collection("ghws_enquiries").doc(enqObj.id).set(payload, { merge: true }).catch(() => {
+          const fallbackPayload = Object.assign({}, payload);
+          if (fallbackPayload.paymentProofPhoto && fallbackPayload.paymentProofPhoto.length > 350000) {
+            fallbackPayload.paymentProofPhoto = fallbackPayload.paymentProofPhoto.slice(0, 120) + "...[LOCAL_HD]";
+          }
+          if (fallbackPayload.tenRupeeNotePhoto && fallbackPayload.tenRupeeNotePhoto.length > 350000) {
+            fallbackPayload.tenRupeeNotePhoto = fallbackPayload.tenRupeeNotePhoto.slice(0, 120) + "...[LOCAL_HD]";
+          }
+          db.collection("ghws_enquiries").doc(enqObj.id).set(fallbackPayload, { merge: true }).catch(() => {});
+        });
+      }
