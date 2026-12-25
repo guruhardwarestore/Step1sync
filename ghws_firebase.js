@@ -533,3 +533,214 @@
           db.collection("ghws_enquiries").doc(enqObj.id).set(fallbackPayload, { merge: true }).catch(() => {});
         });
       }
+function pushAllEnquiries(list) {
+        if (!db || !Array.isArray(list)) return;
+        list.forEach((enq, i) => {
+          if (enq && enq.id) {
+            const payload = Object.assign({}, enq, { _ts: enq._ts || (Date.now() - i) });
+            db.collection("ghws_enquiries").doc(enq.id).set(payload, { merge: true }).catch(() => {});
+          }
+        });
+      }
+
+      function pushCustomerRecord(custObj, isBlocked = false, isVerified = false) {
+        if (!db || !custObj || !custObj.phone) return;
+        db.collection("ghws_customers").doc(custObj.phone).set({
+          phone: custObj.phone,
+          name: custObj.name || "Customer",
+          firstLogin: custObj.firstLogin || "",
+          lastLogin: custObj.lastLogin || "",
+          loginCount: custObj.loginCount || 1,
+          blocked: Boolean(isBlocked),
+          verified: Boolean(isVerified && !isBlocked),
+          deviceId: custObj.deviceId || ""
+        }, { merge: true }).catch(() => {});
+      }
+
+      function pushCustomerStatus(phone, { blocked, verified }) {
+        if (!db || !phone) return;
+        const patch = { phone: phone };
+        if (blocked !== undefined) patch.blocked = Boolean(blocked);
+        if (verified !== undefined) patch.verified = Boolean(verified);
+        db.collection("ghws_customers").doc(phone).set(patch, { merge: true }).catch(() => {});
+      }
+
+      function pushBill(billObj) {
+        if (!db || !billObj || !billObj.id) return;
+        const payload = Object.assign({}, billObj, { _ts: billObj._ts || Date.now() });
+        db.collection("ghws_bills").doc(billObj.id).set(payload, { merge: true }).catch(() => {});
+      }
+
+      function pushConfig(cfgObj) {
+        if (!db || !cfgObj) return;
+        db.collection("ghws_meta").doc("config").set(cfgObj, { merge: true }).catch(() => {});
+      }
+
+      function syncAllLocalToCloud() {
+        if (!db) return false;
+        pushAllEnquiries(getEnquiriesList());
+        const blocked = getBlockedList();
+        const verified = getVerifiedList();
+        getCustomersList().forEach(c => pushCustomerRecord(c, blocked.includes(c.phone), verified.includes(c.phone)));
+        blocked.forEach(p => pushCustomerStatus(p, { blocked: true, verified: false }));
+        getSavedBillsList().forEach(b => pushBill(b));
+        pushConfig(getAppConfig());
+        return true;
+      }
+function refreshEnquiriesFromServer() {
+  if (!db) return;
+  db.collection("ghws_enquiries").get({ source: "server" }).then((snap) => {
+    const cloudList = [];
+    snap.forEach((doc) => {
+      const d = doc.data();
+      if (d && d.id) cloudList.push(d);
+    });
+    if (cloudList.length > 0) {
+      cloudList.sort((a, b) => Number(b._updatedTs || b._ts || 0) - Number(a._updatedTs || a._ts || 0));
+      writeJson(KEYS.ENQUIRIES, cloudList);
+      writeJson("ghws_v17_enquiries", cloudList);
+      updateEnquiryBadges();
+      updateCustomerEstimateBadges();
+      if (activeBottomNav === "enquiries") renderEnquiriesPage();
+      if (activeBottomNav === "estimates") renderCustomerEstimatesPage();
+    }
+    updateStatusUi("☁️ Cloud Live", true);
+  }).catch(() => {});
+}
+      return {
+        init,
+        pushEnquiry,
+        pushAllEnquiries,
+        pushCustomerRecord,
+        pushCustomerStatus,
+        pushBill,
+        pushConfig,
+        syncAllLocalToCloud,
+        refreshEnquiriesFromServer,
+        getStatus: () => ({ isConnected, statusLabel })
+      };
+    })();
+
+    window.manualPushLocalToFirebase = function () {
+      const ok = GhwsFirebaseSync.syncAllLocalToCloud();
+      if (ok) {
+        showToast("All Enquiries, Customers, Bills & Config synced to Firebase Cloud!", "☁️");
+      } else {
+        showToast("Cloud offline — saved safely in local storage.", "⚠️");
+      }
+    };
+
+    function getCustomersList() {
+      return readJson(KEYS.CUSTOMERS, null) || readJson("ghws_v17_customers", null) || readJson("ghws_v16_customers", null) || readJson("ghws_v15_customers", null) || readJson("ghws_v13_customers", []);
+    }
+    function getBlockedList() {
+      return readJson(KEYS.BLOCKED, null) || readJson("ghws_v17_blocked", null) || readJson("ghws_v16_blocked", null) || readJson("ghws_v15_blocked", null) || readJson("ghws_v13_blocked", []);
+    }
+    function getVerifiedList() {
+      return readJson(KEYS.VERIFIED, []);
+    }
+    function isCustomerVerifiedPhone(phone) {
+      const clean = normalizePhone10(phone);
+      if (!clean) return false;
+      return getVerifiedList().includes(clean) && !getBlockedList().includes(clean);
+    }
+    function getEnquiriesList() {
+      const primary = readJson(KEYS.ENQUIRIES, null);
+      if (Array.isArray(primary)) return primary;
+      const legacy = readJson("ghws_v17_enquiries", null) || readJson("ghws_v16_enquiries", null) || readJson("ghws_v15_enquiries", null) || readJson("ghws_v13_enquiries", []);
+      if (Array.isArray(legacy) && legacy.length > 0) {
+        writeJson(KEYS.ENQUIRIES, legacy);
+      }
+      return Array.isArray(legacy) ? legacy : [];
+    }
+    function saveEnquiriesList(list, changedEnqId = "") {
+      const nowEpoch = Date.now();
+      if (changedEnqId) {
+        const idx = list.findIndex(e => e.id === changedEnqId);
+        if (idx >= 0) list[idx]._updatedTs = nowEpoch;
+      }
+      writeJson(KEYS.ENQUIRIES, list);
+      writeJson("ghws_v17_enquiries", list);
+      if (changedEnqId) {
+        const target = list.find(e => e.id === changedEnqId);
+        if (target) GhwsFirebaseSync.pushEnquiry(target);
+      } else {
+        GhwsFirebaseSync.pushAllEnquiries(list);
+      }
+      updateEnquiryBadges();
+      updateCustomerEstimateBadges();
+    }
+    function getSavedBillsList() {
+      return readJson(KEYS.BILLS, null) || readJson("ghws_v17_bills", null) || readJson("ghws_v16_bills", null) || readJson("ghws_v15_bills", null) || readJson("ghws_v13_bills", []);
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function escapeAttr(str) {
+      return escapeHtml(str).replace(/'/g, "&#39;");
+    }
+
+    let toastTimeoutId = null;
+    function showToast(msg, emoji = "ℹ️") {
+      const el = document.getElementById("globalToast");
+      if (!el) return;
+      document.getElementById("toastEmoji").textContent = emoji;
+      document.getElementById("toastText").textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(toastTimeoutId);
+      toastTimeoutId = setTimeout(() => el.classList.add("hidden"), 3400);
+    }
+
+    function normalizeItemNo(val) {
+      let s = String(val || "")
+        .replace(/[\u00A0\u2000-\u200D\uFEFF\s]+/g, "")
+        .replace(/^#+/, "")
+        .toUpperCase();
+      if (/^\d+\.0+$/.test(s)) {
+        s = s.replace(/\.0+$/, "");
+      }
+      return s;
+    }
+
+    function normalizeTenRupeeNote(val) {
+      return String(val || "")
+        .replace(/[\u00A0\u2000-\u200D\uFEFF\s\-_]+/g, "")
+        .toUpperCase();
+    }
+
+    function formatTenRupeeNoteDisplay(val) {
+      const clean = normalizeTenRupeeNote(val);
+      if (!clean) return "";
+      const m = clean.match(/^([0-9]{2}[A-Z])([0-9]{6})$/);
+      if (m) return `${m[1]} ${m[2]}`;
+      return clean;
+    }
+
+    function itemNoPhotoKey(itemNo) {
+      const norm = normalizeItemNo(itemNo);
+      return norm ? `itemno:${norm}` : "";
+    }
+
+    function sanitizeCleanDescription(desc, name) {
+      const d = String(desc || "").trim();
+      if (!d) return "";
+      const lower = d.toLowerCase();
+      if (
+        lower.startsWith("=") ||
+        lower.includes("image(") ||
+        lower.includes("encodeurl(") ||
+        lower.includes("api.qrserver.com") ||
+        lower.startsWith("http://") ||
+        lower.startsWith("https://")
+      ) {
+        return "";
+      }
+      if (name && d.toLowerCase() === String(name).trim().toLowerCase()) return "";
+      return d;
+    }
