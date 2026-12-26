@@ -165,6 +165,9 @@ window.verifyOwnerPassword = async function (ev) {
     return false;
   }
   try {
+    pinErr.textContent = "PIN OK. Checking Firebase Auth...";
+    pinErr.classList.remove("hidden");
+      
   const auth = (typeof firebase !== "undefined" && firebase.auth) ? firebase.auth() : null;
   if (!auth || !auth.currentUser) {
     const email = window.prompt("Enter Owner Firebase Auth Email:", OWNER_AUTH_EMAIL) || "";
