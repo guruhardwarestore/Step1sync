@@ -321,6 +321,8 @@
   messagingSenderId: "905208329473",
   appId: "1:905208329473:web:d5caacaf5b93c02a16d700"
     };
+window.GHWS_FIREBASE_CONFIG = firebaseConfig;
+window.firebaseConfig = firebaseConfig;
 
     const GhwsFirebaseSync = (function () {
       let db = null;
@@ -347,7 +349,8 @@
             return false;
           }
           if (!firebase.apps || firebase.apps.length === 0) {
-            firebase.initializeApp(GHWS_FIREBASE_CONFIG);
+                firebase.initializeApp(firebaseConfig);
+
           }
           db = firebase.firestore();
           
