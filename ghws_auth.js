@@ -169,14 +169,25 @@ window.verifyOwnerPassword = async function (ev) {
     pinErr.classList.remove("hidden");
       
   const auth = (typeof firebase !== "undefined" && firebase.auth) ? firebase.auth() : null;
-  if (!auth || !auth.currentUser) {
-    const email = window.prompt("Enter Owner Firebase Auth Email:", OWNER_AUTH_EMAIL) || "";
-    const password = window.prompt("Enter Owner Firebase Auth Password (first-time device sign-in):") || "";
-    const res = await ensureOwnerFirebaseAuth(email.trim(), password);
+    if (!auth || !auth.currentUser) {
+    const email = (window.prompt("Owner Email:", OWNER_AUTH_EMAIL) || "").trim();
+    const password = email ? (window.prompt("Owner Password:") || "") : "";
+    if (!email || !password) {
+      pinErr.textContent = "Sign-in cancelled. Enter email & password to unlock Owner mode.";
+      pinErr.classList.remove("hidden");
+      return false;
+    }
+    const res = await Promise.race([
+      ensureOwnerFirebaseAuth(email, password),
+      new Promise((resolve) => setTimeout(() => resolve({ ok: false, reason: "Auth timed out." }), 10000))
+    ]);
     if (!res.ok) {
       pinErr.textContent = `Cloud Auth required: ${res.reason}`;
       pinErr.classList.remove("hidden");
       return false;
+    }
+  }
+
     }
   }
 
