@@ -164,7 +164,7 @@ window.verifyOwnerPassword = async function (ev) {
     }
     return false;
   }
-
+  try {
   const auth = (typeof firebase !== "undefined" && firebase.auth) ? firebase.auth() : null;
   if (!auth || !auth.currentUser) {
     const email = window.prompt("Enter Owner Firebase Auth Email:", OWNER_AUTH_EMAIL) || "";
@@ -183,8 +183,14 @@ window.verifyOwnerPassword = async function (ev) {
     phone: OWNER_MOBILE_NUMBER,
     name: "Guru Hardware Store (Owner)"
   });
-  return false;
+  
+  } catch (err) {
+    pinErr.textContent = "Owner unlock error: " + ((err && err.message) || String(err));
+    pinErr.classList.remove("hidden");
+    return false;
+  }
 };
+return false;
 
     function enterAppSession(session, isRestore = false) {
       currentSession = session;
