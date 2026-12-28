@@ -521,21 +521,40 @@ window.firebaseConfig = firebaseConfig;
       }
 
       function pushEnquiry(enqObj) {
-        if (!db || !enqObj || !enqObj.id) return;
-        const payload = Object.assign({}, enqObj, {
-          _ts: enqObj._ts || Date.now(),
-          _updatedTs: enqObj._updatedTs || Date.now()
+  if (!db || !enqObj || !enqObj.id) {
+    console.error("[GHWS] pushEnquiry skipped: db or id missing", { hasDb: !!db, enqObj });
+    return;
+  }
+  const payload = Object.assign({}, enqObj, {
+    _ts: enqObj._ts || Date.now(),
+    _updatedTs: enqObj._updatedTs || Date.now()
+  });
+
+  db.collection("ghws_enquiries").doc(enqObj.id).set(payload, { merge: true })
+    .then(() => {
+      console.log("[GHWS] Enquiry saved to Firestore:", enqObj.id);
+      updateStatusUi("☁️ Cloud Live", true);
+    })
+    .catch((err) => {
+      console.error("[GHWS] pushEnquiry failed:", enqObj.id, err && err.code, err && err.message);
+      updateStatusUi("☁️ Write Failed: " + ((err && err.code) || "error"), false);
+      if (typeof showToast === "function") {
+        showToast("Cloud save failed: " + ((err && err.code) || (err && err.message) || "Check rules"), "⚠️");
+      }
+
+      const fallbackPayload = Object.assign({}, payload);
+      if (fallbackPayload.paymentProofPhoto && fallbackPayload.paymentProofPhoto.length > 350000) {
+        fallbackPayload.paymentProofPhoto = fallbackPayload.paymentProofPhoto.slice(0, 120) + "...[LOCAL_HD]";
+      }
+      if (fallbackPayload.tenRupeeNotePhoto && fallbackPayload.tenRupeeNotePhoto.length > 350000) {
+        fallbackPayload.tenRupeeNotePhoto = fallbackPayload.tenRupeeNotePhoto.slice(0, 120) + "...[LOCAL_HD]";
+      }
+
+      db.collection("ghws_enquiries").doc(enqObj.id).set(fallbackPayload, { merge: true })
+        .catch((err2) => {
+          console.error("[GHWS] pushEnquiry fallback failed:", enqObj.id, err2 && err2.code, err2 && err2.message);
         });
-        db.collection("ghws_enquiries").doc(enqObj.id).set(payload, { merge: true }).catch(() => {
-          const fallbackPayload = Object.assign({}, payload);
-          if (fallbackPayload.paymentProofPhoto && fallbackPayload.paymentProofPhoto.length > 350000) {
-            fallbackPayload.paymentProofPhoto = fallbackPayload.paymentProofPhoto.slice(0, 120) + "...[LOCAL_HD]";
-          }
-          if (fallbackPayload.tenRupeeNotePhoto && fallbackPayload.tenRupeeNotePhoto.length > 350000) {
-            fallbackPayload.tenRupeeNotePhoto = fallbackPayload.tenRupeeNotePhoto.slice(0, 120) + "...[LOCAL_HD]";
-          }
-          db.collection("ghws_enquiries").doc(enqObj.id).set(fallbackPayload, { merge: true }).catch(() => {});
-        });
+    });
       }
 function pushAllEnquiries(list) {
         if (!db || !Array.isArray(list)) return;
