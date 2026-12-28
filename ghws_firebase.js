@@ -369,20 +369,23 @@ window.firebaseConfig = firebaseConfig;
         unsubscribers.forEach(u => { try { u(); } catch (e) {} });
         unsubscribers = [];
 
-        const unsubEnq = db.collection("ghws_enquiries").onSnapshot(
+                const unsubEnq = db.collection("ghws_enquiries").onSnapshot(
           (snap) => {
             const isFromServer = !snap.metadata || !snap.metadata.fromCache;
-            updateStatusUi(isFromServer ? "☁️ Cloud Live" : "☁️ Cached / Offline", isFromServer);
+            updateStatusUi(isFromServer ? "☁️ Cloud Live" : "☁️ Syncing...", isFromServer);
+
             const cloudMap = new Map();
             snap.forEach(doc => {
               const data = doc.data();
               if (data && data.id) cloudMap.set(data.id, data);
             });
+
             const localList = getEnquiriesList();
             const mergedMap = new Map();
             localList.forEach(item => {
               if (item && item.id) mergedMap.set(item.id, item);
             });
+
             cloudMap.forEach((cloudVal, key) => {
               const localVal = mergedMap.get(key);
               if (!localVal) {
@@ -390,7 +393,16 @@ window.firebaseConfig = firebaseConfig;
               } else {
                 const localUpdated = Number(localVal._updatedTs || localVal._ts || 0);
                 const cloudUpdated = Number(cloudVal._updatedTs || cloudVal._ts || 0);
-                const base = cloudUpdated >= localUpdated ? Object.assign({}, localVal, cloudVal) : Object.assign({}, cloudVal, localVal);
+                const base = cloudUpdated >= localUpdated
+                  ? Object.assign({}, localVal, cloudVal)
+                  : Object.assign({}, cloudVal, localVal);
+
+                if (localVal.stage === "BILLED" || cloudVal.stage === "BILLED") {
+                  base.stage = "BILLED";
+                } else if (cloudVal.stage && cloudVal.stage !== "ENQUIRY" && cloudUpdated >= localUpdated) {
+                  base.stage = cloudVal.stage;
+                }
+
                 base.utrRef = base.utrRef || localVal.utrRef || cloudVal.utrRef || "";
                 base.paymentProofPhoto = base.paymentProofPhoto || localVal.paymentProofPhoto || cloudVal.paymentProofPhoto || "";
                 base.tenRupeeNoteNo = base.tenRupeeNoteNo || localVal.tenRupeeNoteNo || cloudVal.tenRupeeNoteNo || "";
@@ -406,7 +418,7 @@ window.firebaseConfig = firebaseConfig;
                 base.deliveryDone = Boolean(localVal.deliveryDone || cloudVal.deliveryDone);
                 base.loadedToBill = Boolean(localVal.loadedToBill || cloudVal.loadedToBill);
                 base.customerSeenAt = base.customerSeenAt || cloudVal.customerSeenAt || localVal.customerSeenAt || "";
-                if (localVal.stage === "BILLED" || cloudVal.stage === "BILLED") base.stage = "BILLED";
+
                 if ((!base.items || base.items.length === 0) && Array.isArray(localVal.items) && localVal.items.length > 0) {
                   base.items = localVal.items;
                 }
@@ -414,7 +426,7 @@ window.firebaseConfig = firebaseConfig;
               }
             });
 
-              if (mergedMap.size > 0) {
+            if (mergedMap.size > 0 || (snap.docChanges && snap.docChanges().length > 0)) {
               const merged = Array.from(mergedMap.values()).sort((a, b) => (b._ts || 0) - (a._ts || 0));
               writeJson(KEYS.ENQUIRIES, merged);
               writeJson("ghws_v17_enquiries", merged);
@@ -424,7 +436,9 @@ window.firebaseConfig = firebaseConfig;
               if (activeBottomNav === "estimates") {
                 renderCustomerEstimatesPage();
                 if (currentSession && currentSession.role === "customer") {
-                  const deliveredNow = Array.from(cloudMap.values()).find(e => e.customerPhone === currentSession.phone && e.deliveryDone && e.deliveryDoneMessage);
+                  const deliveredNow = Array.from(cloudMap.values()).find(
+                    e => e.customerPhone === currentSession.phone && e.deliveryDone && e.deliveryDoneMessage
+                  );
                   if (deliveredNow) {
                     showToast(`✅ Delivery Done for ${deliveredNow.id}!`, "🚚");
                   }
@@ -432,11 +446,13 @@ window.firebaseConfig = firebaseConfig;
               }
             }
           },
-          () => {
-            updateStatusUi("☁️ Local Mode", false);
+          (err) => {
+            console.error("[GHWS] Enquiries listener error:", err && err.code, err && err.message);
+            updateStatusUi("☁️ " + ((err && err.code) || "Local Mode"), false);
           }
         );
         unsubscribers.push(unsubEnq);
+
 
         const unsubCust = db.collection("ghws_customers").onSnapshot(
           (snap) => {
