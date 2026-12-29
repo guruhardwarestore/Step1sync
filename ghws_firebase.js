@@ -709,6 +709,141 @@ const GhwsFirebaseSync = (function () {
   };
 })();
 
+window.manualPushLocalToFirebase = function () {
+      const ok = GhwsFirebaseSync.syncAllLocalToCloud();
+      if (ok) {
+        showToast("All Enquiries, Customers, Bills & Config synced to Firebase Cloud!", "☁️");
+      } else {
+        showToast("Cloud offline — saved safely in local storage.", "⚠️");
+      }
+    };
+
+    function getCustomersList() {
+      return readJson(KEYS.CUSTOMERS, null) || readJson("ghws_v17_customers", null) || readJson("ghws_v16_customers", null) || readJson("ghws_v15_customers", null) || readJson("ghws_v13_customers", []);
+    }
+    function getBlockedList() {
+      return readJson(KEYS.BLOCKED, null) || readJson("ghws_v17_blocked", null) || readJson("ghws_v16_blocked", null) || readJson("ghws_v15_blocked", null) || readJson("ghws_v13_blocked", []);
+    }
+    function getVerifiedList() {
+      return readJson(KEYS.VERIFIED, []);
+    }
+    function normalizePhone10(val) {
+      const digits = String(val || "").replace(/\D/g, "");
+      return digits.length > 10 ? digits.slice(-10) : digits;
+    }
+    function isCustomerVerifiedPhone(phone) {
+      const clean = normalizePhone10(phone);
+      if (!clean) return false;
+      const verified = getVerifiedList().map(p => normalizePhone10(p));
+      const blocked = getBlockedList().map(p => normalizePhone10(p));
+      return verified.includes(clean) && !blocked.includes(clean);
+    }
+    function getEnquiriesList() {
+      const primary = readJson(KEYS.ENQUIRIES, null);
+      if (Array.isArray(primary)) return primary;
+      const legacy = readJson("ghws_v17_enquiries", null) || readJson("ghws_v16_enquiries", null) || readJson("ghws_v15_enquiries", null) || readJson("ghws_v13_enquiries", []);
+      if (Array.isArray(legacy) && legacy.length > 0) {
+        writeJson(KEYS.ENQUIRIES, legacy);
+      }
+      return Array.isArray(legacy) ? legacy : [];
+    }
+    function isSamePhone10(a, b) {
+      const pa = normalizePhone10(a);
+      const pb = normalizePhone10(b);
+      return Boolean(pa && pb && pa === pb);
+    }
+    function saveEnquiriesList(list, changedEnqId = "") {
+      const nowEpoch = Date.now();
+      if (changedEnqId) {
+        const idx = list.findIndex(e => e.id === changedEnqId);
+        if (idx >= 0) list[idx]._updatedTs = nowEpoch;
+      }
+      writeJson(KEYS.ENQUIRIES, list);
+      writeJson("ghws_v17_enquiries", list);
+      if (changedEnqId) {
+        const target = list.find(e => e.id === changedEnqId);
+        if (target) GhwsFirebaseSync.pushEnquirySafe(target);
+      } else {
+        GhwsFirebaseSync.pushAllEnquiries(list);
+      }
+      updateEnquiryBadges();
+      updateCustomerEstimateBadges();
+    }
+    function getSavedBillsList() {
+      return readJson(KEYS.BILLS, null) || readJson("ghws_v17_bills", null) || readJson("ghws_v16_bills", null) || readJson("ghws_v15_bills", null) || readJson("ghws_v13_bills", []);
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function escapeAttr(str) {
+      return escapeHtml(str).replace(/'/g, "&#39;");
+    }
+
+    let toastTimeoutId = null;
+    function showToast(msg, emoji = "ℹ️") {
+      const el = document.getElementById("globalToast");
+      if (!el) return;
+      document.getElementById("toastEmoji").textContent = emoji;
+      document.getElementById("toastText").textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(toastTimeoutId);
+      toastTimeoutId = setTimeout(() => el.classList.add("hidden"), 3400);
+    }
+
+    function normalizeItemNo(val) {
+      let s = String(val || "")
+        .replace(/[\u00A0\u2000-\u200D\uFEFF\s]+/g, "")
+        .replace(/^#+/, "")
+        .toUpperCase();
+      if (/^\d+\.0+$/.test(s)) {
+        s = s.replace(/\.0+$/, "");
+      }
+      return s;
+    }
+
+    function normalizeTenRupeeNote(val) {
+      return String(val || "")
+        .replace(/[\u00A0\u2000-\u200D\uFEFF\s\-_]+/g, "")
+        .toUpperCase();
+    }
+
+    function formatTenRupeeNoteDisplay(val) {
+      const clean = normalizeTenRupeeNote(val);
+      if (!clean) return "";
+      const m = clean.match(/^([0-9]{2}[A-Z])([0-9]{6})$/);
+      if (m) return `${m[1]} ${m[2]}`;
+      return clean;
+    }
+
+    function itemNoPhotoKey(itemNo) {
+      const norm = normalizeItemNo(itemNo);
+      return norm ? `itemno:${norm}` : "";
+    }
+
+    function sanitizeCleanDescription(desc, name) {
+      const d = String(desc || "").trim();
+      if (!d) return "";
+      const lower = d.toLowerCase();
+      if (
+        lower.startsWith("=") ||
+        lower.includes("image(") ||
+        lower.includes("encodeurl(") ||
+        lower.includes("api.qrserver.com") ||
+        lower.startsWith("http://") ||
+        lower.startsWith("https://")
+      ) {
+        return "";
+      }
+      if (name && d.toLowerCase() === String(name).trim().toLowerCase()) return "";
+      return d;
+    }
+
 
 
 
