@@ -688,17 +688,18 @@ function refreshEnquiriesFromServer() {
   }).catch(() => {});
 }
       return {
-        init,
-        pushEnquiry,
-        pushAllEnquiries,
-        pushCustomerRecord,
-        pushCustomerStatus,
-        pushBill,
-        pushConfig,
-        syncAllLocalToCloud,
-        refreshEnquiriesFromServer,
-        getStatus: () => ({ isConnected, statusLabel })
-      };
+    init,
+    pushEnquiry,
+    pushEnquirySafe,
+    pushAllEnquiries,
+    pushCustomerRecord,
+    pushCustomerStatus,
+    pushBill,
+    pushConfig,
+    syncAllLocalToCloud,
+    refreshEnquiriesFromServer,
+    getStatus: () => ({ isConnected, statusLabel })
+  };
     })();
 
     window.manualPushLocalToFirebase = function () {
