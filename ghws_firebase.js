@@ -691,10 +691,12 @@ function refreshEnquiriesFromServer() {
       return readJson(KEYS.VERIFIED, []);
     }
     function isCustomerVerifiedPhone(phone) {
-      const clean = normalizePhone10(phone);
-      if (!clean) return false;
-      return getVerifiedList().includes(clean) && !getBlockedList().includes(clean);
-    }
+  const clean = normalizePhone10(phone);
+  if (!clean) return false;
+  const verified = getVerifiedList().map(p => normalizePhone10(p));
+  const blocked = getBlockedList().map(p => normalizePhone10(p));
+  return verified.includes(clean) && !blocked.includes(clean);
+}
     function getEnquiriesList() {
       const primary = readJson(KEYS.ENQUIRIES, null);
       if (Array.isArray(primary)) return primary;
