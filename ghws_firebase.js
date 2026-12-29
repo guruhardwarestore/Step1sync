@@ -690,6 +690,10 @@ function refreshEnquiriesFromServer() {
     function getVerifiedList() {
       return readJson(KEYS.VERIFIED, []);
     }
+    function normalizePhone10(val) {
+      const digits = String(val || "").replace(/\D/g, "");
+      return digits.length > 10 ? digits.slice(-10) : digits;
+    }
     function isCustomerVerifiedPhone(phone) {
   const clean = normalizePhone10(phone);
   if (!clean) return false;
