@@ -308,7 +308,8 @@
       return next;
     }
 
-    // =====================================================================
+    
+          // =====================================================================
     // PART E1: FIREBASE CLOUD FIRESTORE LIVE SYNC MODULE
     // =====================================================================
     const firebaseConfig = {
@@ -344,8 +345,7 @@
 
       function flushPendingEnquiryQueue() {
         while (pendingResendQueue.length > 0) {
-          const nextEnq = pendingResendQueue.shift();
-          pushEnquiry(nextEnq);
+          pushEnquiry(pendingResendQueue.shift());
         }
       }
 
@@ -421,7 +421,7 @@
                 } else if (cloudVal.stage && cloudVal.stage !== "ENQUIRY" && cloudUpdated >= localUpdated) {
                   base.stage = cloudVal.stage;
                 }
-                
+
                 base.utrRef = base.utrRef || localVal.utrRef || cloudVal.utrRef || "";
                 base.paymentProofPhoto = base.paymentProofPhoto || localVal.paymentProofPhoto || cloudVal.paymentProofPhoto || "";
                 base.tenRupeeNoteNo = base.tenRupeeNoteNo || localVal.tenRupeeNoteNo || cloudVal.tenRupeeNoteNo || "";
@@ -586,7 +586,11 @@
           _ts: enqObj._ts || Date.now(),
           _updatedTs: enqObj._updatedTs || Date.now()
         });
-        db.collection("ghws_enquiries").doc(enqObj.id).set(payload, { merge: true }).catch(() => {
+        db.collection("ghws_enquiries").doc(enqObj.id).set(payload, { merge: true }).catch((err) => {
+          updateStatusUi("☁️ Write Failed: " + ((err && err.code) || "error"), false);
+          if (typeof showToast === "function") {
+            showToast("Cloud save failed: " + ((err && err.code) || "Check rules"), "⚠️");
+          }
           const fallbackPayload = Object.assign({}, payload);
           if (fallbackPayload.paymentProofPhoto && fallbackPayload.paymentProofPhoto.length > 350000) {
             fallbackPayload.paymentProofPhoto = fallbackPayload.paymentProofPhoto.slice(0, 120) + "...[LOCAL_HD]";
@@ -688,6 +692,7 @@
         getStatus: () => ({ isConnected, statusLabel })
       };
     })();
+  
 
     window.manualPushLocalToFirebase = function () {
       const ok = GhwsFirebaseSync.syncAllLocalToCloud();
