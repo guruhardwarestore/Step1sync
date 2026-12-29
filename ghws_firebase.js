@@ -311,8 +311,8 @@
 
 // ======================================================================
 // PART E1: FIREBASE CLOUD FIRESTORE LIVE SYNC MODULE
-    // =====================================================================
-    const firebaseConfig = {
+// =====================================================================
+const firebaseConfig = {
   apiKey: "AIzaSyDh9OlsuTKadBet1Y0yjAUly913N3UrQvg",
   authDomain: "ghws-app.firebaseapp.com",
   databaseURL: "https://ghws-app-default-rtdb.asia-southeast1.firebasedatabase.app",
@@ -320,240 +320,240 @@
   storageBucket: "ghws-app.firebasestorage.app",
   messagingSenderId: "905208329473",
   appId: "1:905208329473:web:d5caacaf5b93c02a16d700"
-    };
+};
 window.GHWS_FIREBASE_CONFIG = firebaseConfig;
 window.firebaseConfig = firebaseConfig;
 
-    const GhwsFirebaseSync = (function () {
-      let db = null;
-      let isConnected = false;
-      let statusLabel = "☁️ Connecting...";
-      let unsubscribers = [];
+const GhwsFirebaseSync = (function () {
+  let db = null;
+  let isConnected = false;
+  let statusLabel = "☁️ Connecting...";
+  let unsubscribers = [];
+  const pendingResendQueue = [];
 
-      function updateStatusUi(label, connected) {
-        statusLabel = label;
-        isConnected = connected;
-        const pill = document.getElementById("firebaseCloudStatusPill");
-        if (pill) {
-          pill.textContent = label;
-          pill.className = connected
-            ? "text-[9px] font-black px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/50 text-emerald-300 shrink-0"
-            : "text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-950/90 border border-amber-500/50 text-amber-300 shrink-0";
-        }
-      }
-
-      function init() {
-      try {
-        if (typeof firebase === "undefined" || !firebase.initializeApp) {
-          updateStatusUi("☁️ Local Mode", false);
-          return false;
-        }
-        if (!firebase.apps || firebase.apps.length === 0) {
-          firebase.initializeApp(firebaseConfig);
-        }
-        db = firebase.firestore();
-
-        if (firebase.auth) {
-          firebase.auth().setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
-          firebase.auth().onAuthStateChanged((user) => {
-            if (user && user.uid === "AahNFPV7ue0yKUV4a8mdfwaPmnz2") {
-              updateStatusUi("☁️ Cloud Live", true);
-              startLiveListeners();
-              flushPendingEnquiryQueue();
-            } else if (document.body.classList.contains("owner-mode")) {
-              updateStatusUi("☁️ Auth Required", false);
-            }
-          });
-        }
-
-        updateStatusUi("☁️ Connecting...", false);
-        startLiveListeners();
-        return true;
-      } catch (err) {
-        console.error("[GHWS] init failed:", err);
-        updateStatusUi("☁️ Local Mode", false);
-        return false;
-      }
+  function updateStatusUi(label, connected) {
+    statusLabel = label;
+    isConnected = connected;
+    const pill = document.getElementById("firebaseCloudStatusPill");
+    if (pill) {
+      pill.textContent = label;
+      pill.className = connected
+        ? "text-[9px] font-black px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-500/50 text-emerald-300 shrink-0"
+        : "text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-950/90 border border-amber-500/50 text-amber-300 shrink-0";
     }
-
-      function startLiveListeners() {
-        if (!db) return;
-        unsubscribers.forEach(u => { try { u(); } catch (e) {} });
-        unsubscribers = [];
-
-                const unsubEnq = db.collection("ghws_enquiries").onSnapshot(
-          (snap) => {
-            const isFromServer = !snap.metadata || !snap.metadata.fromCache;
-            updateStatusUi(isFromServer ? "☁️ Cloud Live" : "☁️ Syncing...", isFromServer);
-
-            const cloudMap = new Map();
-            snap.forEach(doc => {
-              const data = doc.data();
-              if (data && data.id) cloudMap.set(data.id, data);
-            });
-
-            const localList = getEnquiriesList();
-            const mergedMap = new Map();
-            localList.forEach(item => {
-              if (item && item.id) mergedMap.set(item.id, item);
-            });
-
-            cloudMap.forEach((cloudVal, key) => {
-              const localVal = mergedMap.get(key);
-              if (!localVal) {
-                mergedMap.set(key, cloudVal);
-              } else {
-                const localUpdated = Number(localVal._updatedTs || localVal._ts || 0);
-                const cloudUpdated = Number(cloudVal._updatedTs || cloudVal._ts || 0);
-                const base = cloudUpdated >= localUpdated
-                  ? Object.assign({}, localVal, cloudVal)
-                  : Object.assign({}, cloudVal, localVal);
-
-                if (localVal.stage === "BILLED" || cloudVal.stage === "BILLED") {
-                  base.stage = "BILLED";
-                } else if (cloudVal.stage && cloudVal.stage !== "ENQUIRY" && cloudUpdated >= localUpdated) {
-                  base.stage = cloudVal.stage;
-                }
-
-                base.utrRef = base.utrRef || localVal.utrRef || cloudVal.utrRef || "";
-                base.paymentProofPhoto = base.paymentProofPhoto || localVal.paymentProofPhoto || cloudVal.paymentProofPhoto || "";
-                base.tenRupeeNoteNo = base.tenRupeeNoteNo || localVal.tenRupeeNoteNo || cloudVal.tenRupeeNoteNo || "";
-                base.tenRupeeNotePhoto = base.tenRupeeNotePhoto || localVal.tenRupeeNotePhoto || cloudVal.tenRupeeNotePhoto || "";
-                base.ownerCollectedNotePhoto = base.ownerCollectedNotePhoto || localVal.ownerCollectedNotePhoto || cloudVal.ownerCollectedNotePhoto || "";
-                base.receiverName = base.receiverName || localVal.receiverName || cloudVal.receiverName || "";
-                base.receiverPhone = base.receiverPhone || localVal.receiverPhone || cloudVal.receiverPhone || "";
-                base.dispatchTransportName = base.dispatchTransportName || localVal.dispatchTransportName || cloudVal.dispatchTransportName || "";
-                base.dispatchLrNo = base.dispatchLrNo || localVal.dispatchLrNo || cloudVal.dispatchLrNo || "";
-                base.dispatchReceiptPhoto = base.dispatchReceiptPhoto || localVal.dispatchReceiptPhoto || cloudVal.dispatchReceiptPhoto || "";
-                base.bankAccountVerified = Boolean(localVal.bankAccountVerified || cloudVal.bankAccountVerified);
-                base.tenRupeeNoteVerified = Boolean(localVal.tenRupeeNoteVerified || cloudVal.tenRupeeNoteVerified);
-                base.deliveryDone = Boolean(localVal.deliveryDone || cloudVal.deliveryDone);
-                base.loadedToBill = Boolean(localVal.loadedToBill || cloudVal.loadedToBill);
-                base.customerSeenAt = base.customerSeenAt || cloudVal.customerSeenAt || localVal.customerSeenAt || "";
-
-                if ((!base.items || base.items.length === 0) && Array.isArray(localVal.items) && localVal.items.length > 0) {
-                  base.items = localVal.items;
-                }
-                mergedMap.set(key, base);
-              }
-            });
-
-            if (mergedMap.size > 0 || (snap.docChanges && snap.docChanges().length > 0)) {
-              const merged = Array.from(mergedMap.values()).sort((a, b) => (b._ts || 0) - (a._ts || 0));
-              writeJson(KEYS.ENQUIRIES, merged);
-              writeJson("ghws_v17_enquiries", merged);
-              updateEnquiryBadges();
-              updateCustomerEstimateBadges();
-              if (activeBottomNav === "enquiries") renderEnquiriesPage();
-              if (activeBottomNav === "estimates") {
-                renderCustomerEstimatesPage();
-                if (currentSession && currentSession.role === "customer") {
-                  const deliveredNow = Array.from(cloudMap.values()).find(
-                    e => e.customerPhone === currentSession.phone && e.deliveryDone && e.deliveryDoneMessage
-                  );
-                  if (deliveredNow) {
-                    showToast(`✅ Delivery Done for ${deliveredNow.id}!`, "🚚");
-                  }
-                }
-              }
-            }
-          },
-          (err) => {
-            console.error("[GHWS] Enquiries listener error:", err && err.code, err && err.message);
-            updateStatusUi("☁️ " + ((err && err.code) || "Local Mode"), false);
-          }
-        );
-        unsubscribers.push(unsubEnq);
-
-
-        const unsubCust = db.collection("ghws_customers").onSnapshot(
-          (snap) => {
-            const custList = [];
-            const blockedList = [];
-            const verifiedList = [];
-            snap.forEach(doc => {
-              const d = doc.data();
-              if (!d || !d.phone) return;
-              if (d.blocked) blockedList.push(d.phone);
-              if (d.verified && !d.blocked) verifiedList.push(d.phone);
-              if (d.name && d.name !== "Blocked Number") {
-                custList.push({
-                  phone: d.phone,
-                  name: d.name,
-                  firstLogin: d.firstLogin || "",
-                  lastLogin: d.lastLogin || "",
-                  loginCount: d.loginCount || 1,
-                  verified: Boolean(d.verified && !d.blocked),
-                  deviceId: d.deviceId || ""
-                });
-              }
-            });
-            if (snap.size > 0) {
-              writeJson(KEYS.CUSTOMERS, custList);
-              writeJson(KEYS.BLOCKED, blockedList);
-              writeJson(KEYS.VERIFIED, verifiedList);
-              updateSettingsCustomerBadge();
-              if (!document.getElementById("ownerSettingsModal").classList.contains("hidden")) {
-                window.renderSettingsCustomersList();
-              }
-              if (activeBottomNav === "enquiries") renderEnquiriesPage();
-              if (currentSession && currentSession.role === "customer" && blockedList.includes(currentSession.phone)) {
-                showToast("Access denied", "🚫");
-                window.logoutSession();
-              }
-            }
-          },
-          () => {}
-        );
-        unsubscribers.push(unsubCust);
-
-        const unsubBills = db.collection("ghws_bills").onSnapshot(
-          (snap) => {
-            const localBills = getSavedBillsList();
-            const billMap = new Map();
-            localBills.forEach(b => { if (b && b.id) billMap.set(b.id, b); });
-            const cloudIds = new Set();
-            snap.forEach(doc => {
-              const d = doc.data();
-              if (d && d.id) {
-                cloudIds.add(d.id);
-                const prev = billMap.get(d.id) || {};
-                billMap.set(d.id, Object.assign({}, prev, d));
-              }
-            });
-            localBills.forEach(b => {
-              if (b && b.id && !cloudIds.has(b.id)) pushBill(b);
-            });
-            if (billMap.size > 0) {
-              const bills = Array.from(billMap.values()).sort((a, b) => (b._ts || 0) - (a._ts || 0));
-              writeJson(KEYS.BILLS, bills);
-              if (activeBottomNav === "cart" && document.body.classList.contains("owner-mode")) {
-                renderSavedBillsHistory();
-              }
-            }
-          },
-          () => {}
-        );
-        unsubscribers.push(unsubBills);
-
-        const unsubCfg = db.collection("ghws_meta").doc("config").onSnapshot(
-          (doc) => {
-            if (doc.exists) {
-              const remote = doc.data() || {};
-              saveAppConfig(remote, true);
-            }
-          },
-          () => {}
-        );
-        unsubscribers.push(unsubCfg);
-      }
-        const pendingResendQueue = [];
+  }
 
   function flushPendingEnquiryQueue() {
     while (pendingResendQueue.length > 0) {
       const nextEnq = pendingResendQueue.shift();
       pushEnquiry(nextEnq);
     }
+  }
+
+  function init() {
+    try {
+      if (typeof firebase === "undefined" || !firebase.initializeApp) {
+        updateStatusUi("☁️ Local Mode", false);
+        return false;
+      }
+      if (!firebase.apps || firebase.apps.length === 0) {
+        firebase.initializeApp(firebaseConfig);
+      }
+      db = firebase.firestore();
+
+      if (firebase.auth) {
+        firebase.auth().setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
+        firebase.auth().onAuthStateChanged((user) => {
+          if (user && user.uid === "AahNFPV7ue0yKUV4a8mdfwaPmnz2") {
+            updateStatusUi("☁️ Cloud Live", true);
+            startLiveListeners();
+            flushPendingEnquiryQueue();
+          } else if (document.body.classList.contains("owner-mode")) {
+            updateStatusUi("☁️ Auth Required", false);
+          }
+        });
+      }
+
+      updateStatusUi("☁️ Connecting...", false);
+      startLiveListeners();
+      return true;
+    } catch (err) {
+      console.error("[GHWS] init failed:", err);
+      updateStatusUi("☁️ Local Mode", false);
+      return false;
+    }
+  }
+
+  function startLiveListeners() {
+    if (!db) return;
+    unsubscribers.forEach(u => { try { u(); } catch (e) {} });
+    unsubscribers = [];
+
+    const unsubEnq = db.collection("ghws_enquiries").onSnapshot(
+      (snap) => {
+        const isFromServer = !snap.metadata || !snap.metadata.fromCache;
+        updateStatusUi(isFromServer ? "☁️ Cloud Live" : "☁️ Syncing...", isFromServer);
+
+        const cloudMap = new Map();
+        snap.forEach(doc => {
+          const data = doc.data();
+          if (data && data.id) cloudMap.set(data.id, data);
+        });
+
+        const localList = getEnquiriesList();
+        const mergedMap = new Map();
+        localList.forEach(item => {
+          if (item && item.id) mergedMap.set(item.id, item);
+        });
+
+        cloudMap.forEach((cloudVal, key) => {
+          const localVal = mergedMap.get(key);
+          if (!localVal) {
+            mergedMap.set(key, cloudVal);
+          } else {
+            const localUpdated = Number(localVal._updatedTs || localVal._ts || 0);
+            const cloudUpdated = Number(cloudVal._updatedTs || cloudVal._ts || 0);
+            const base = cloudUpdated >= localUpdated
+              ? Object.assign({}, localVal, cloudVal)
+              : Object.assign({}, cloudVal, localVal);
+
+            if (localVal.stage === "BILLED" || cloudVal.stage === "BILLED") {
+              base.stage = "BILLED";
+            } else if (cloudVal.stage && cloudVal.stage !== "ENQUIRY" && cloudUpdated >= localUpdated) {
+              base.stage = cloudVal.stage;
+            }
+
+            base.utrRef = base.utrRef || localVal.utrRef || cloudVal.utrRef || "";
+            base.paymentProofPhoto = base.paymentProofPhoto || localVal.paymentProofPhoto || cloudVal.paymentProofPhoto || "";
+            base.tenRupeeNoteNo = base.tenRupeeNoteNo || localVal.tenRupeeNoteNo || cloudVal.tenRupeeNoteNo || "";
+            base.tenRupeeNotePhoto = base.tenRupeeNotePhoto || localVal.tenRupeeNotePhoto || cloudVal.tenRupeeNotePhoto || "";
+            base.ownerCollectedNotePhoto = base.ownerCollectedNotePhoto || localVal.ownerCollectedNotePhoto || cloudVal.ownerCollectedNotePhoto || "";
+            base.receiverName = base.receiverName || localVal.receiverName || cloudVal.receiverName || "";
+            base.receiverPhone = base.receiverPhone || localVal.receiverPhone || cloudVal.receiverPhone || "";
+            base.dispatchTransportName = base.dispatchTransportName || localVal.dispatchTransportName || cloudVal.dispatchTransportName || "";
+            base.dispatchLrNo = base.dispatchLrNo || localVal.dispatchLrNo || cloudVal.dispatchLrNo || "";
+            base.dispatchReceiptPhoto = base.dispatchReceiptPhoto || localVal.dispatchReceiptPhoto || cloudVal.dispatchReceiptPhoto || "";
+            base.bankAccountVerified = Boolean(localVal.bankAccountVerified || cloudVal.bankAccountVerified);
+            base.tenRupeeNoteVerified = Boolean(localVal.tenRupeeNoteVerified || cloudVal.tenRupeeNoteVerified);
+            base.deliveryDone = Boolean(localVal.deliveryDone || cloudVal.deliveryDone);
+            base.loadedToBill = Boolean(localVal.loadedToBill || cloudVal.loadedToBill);
+            base.customerSeenAt = base.customerSeenAt || cloudVal.customerSeenAt || localVal.customerSeenAt || "";
+
+            if ((!base.items || base.items.length === 0) && Array.isArray(localVal.items) && localVal.items.length > 0) {
+              base.items = localVal.items;
+            }
+            mergedMap.set(key, base);
+          }
+        });
+
+        if (mergedMap.size > 0 || (snap.docChanges && snap.docChanges().length > 0)) {
+          const merged = Array.from(mergedMap.values()).sort((a, b) => (b._ts || 0) - (a._ts || 0));
+          writeJson(KEYS.ENQUIRIES, merged);
+          writeJson("ghws_v17_enquiries", merged);
+          updateEnquiryBadges();
+          updateCustomerEstimateBadges();
+          if (activeBottomNav === "enquiries") renderEnquiriesPage();
+          if (activeBottomNav === "estimates") {
+            renderCustomerEstimatesPage();
+            if (currentSession && currentSession.role === "customer") {
+              const deliveredNow = Array.from(cloudMap.values()).find(
+                e => isSamePhone10(e.customerPhone, currentSession.phone) && e.deliveryDone && e.deliveryDoneMessage
+              );
+              if (deliveredNow) {
+                showToast(`✅ Delivery Done for ${deliveredNow.id}!`, "🚚");
+              }
+            }
+          }
+        }
+      },
+      (err) => {
+        console.error("[GHWS] Enquiries listener error:", err && err.code, err && err.message);
+        updateStatusUi("☁️ " + ((err && err.code) || "Local Mode"), false);
+      }
+    );
+    unsubscribers.push(unsubEnq);
+
+    const unsubCust = db.collection("ghws_customers").onSnapshot(
+      (snap) => {
+        const custList = [];
+        const blockedList = [];
+        const verifiedList = [];
+        snap.forEach(doc => {
+          const d = doc.data();
+          if (!d || !d.phone) return;
+          if (d.blocked) blockedList.push(d.phone);
+          if (d.verified && !d.blocked) verifiedList.push(d.phone);
+          if (d.name && d.name !== "Blocked Number") {
+            custList.push({
+              phone: d.phone,
+              name: d.name,
+              firstLogin: d.firstLogin || "",
+              lastLogin: d.lastLogin || "",
+              loginCount: d.loginCount || 1,
+              verified: Boolean(d.verified && !d.blocked),
+              deviceId: d.deviceId || ""
+            });
+          }
+        });
+        if (snap.size > 0) {
+          writeJson(KEYS.CUSTOMERS, custList);
+          writeJson(KEYS.BLOCKED, blockedList);
+          writeJson(KEYS.VERIFIED, verifiedList);
+          updateSettingsCustomerBadge();
+          if (!document.getElementById("ownerSettingsModal").classList.contains("hidden")) {
+            window.renderSettingsCustomersList();
+          }
+          if (activeBottomNav === "enquiries") renderEnquiriesPage();
+          const isCustomerBlocked = blockedList.some(p => isSamePhone10(p, currentSession && currentSession.phone));
+          if (currentSession && currentSession.role === "customer" && isCustomerBlocked) {
+            showToast("Access denied", "🚫");
+            window.logoutSession();
+          }
+        }
+      },
+      () => {}
+    );
+    unsubscribers.push(unsubCust);
+
+    const unsubBills = db.collection("ghws_bills").onSnapshot(
+      (snap) => {
+        const localBills = getSavedBillsList();
+        const billMap = new Map();
+        localBills.forEach(b => { if (b && b.id) billMap.set(b.id, b); });
+        const cloudIds = new Set();
+        snap.forEach(doc => {
+          const d = doc.data();
+          if (d && d.id) {
+            cloudIds.add(d.id);
+            const prev = billMap.get(d.id) || {};
+            billMap.set(d.id, Object.assign({}, prev, d));
+          }
+        });
+        localBills.forEach(b => {
+          if (b && b.id && !cloudIds.has(b.id)) pushBill(b);
+        });
+        if (billMap.size > 0) {
+          const bills = Array.from(billMap.values()).sort((a, b) => (b._ts || 0) - (a._ts || 0));
+          writeJson(KEYS.BILLS, bills);
+          if (activeBottomNav === "cart" && document.body.classList.contains("owner-mode")) {
+            renderSavedBillsHistory();
+          }
+        }
+      },
+      () => {}
+    );
+    unsubscribers.push(unsubBills);
+
+    const unsubCfg = db.collection("ghws_meta").doc("config").onSnapshot(
+      (doc) => {
+        if (doc.exists) {
+          const remote = doc.data() || {};
+          saveAppConfig(remote, true);
+        }
+      },
+      () => {}
+    );
+    unsubscribers.push(unsubCfg);
   }
 
   async function pushEnquirySafe(enqObj) {
@@ -577,117 +577,124 @@ window.firebaseConfig = firebaseConfig;
     return pushEnquiry(enqObj);
   }
 
-      function pushEnquiry(enqObj) {
-  if (!db || !enqObj || !enqObj.id) {
-    console.error("[GHWS] pushEnquiry skipped: db or id missing", { hasDb: !!db, enqObj });
-    return;
-  }
-  const payload = Object.assign({}, enqObj, {
-    _ts: enqObj._ts || Date.now(),
-    _updatedTs: enqObj._updatedTs || Date.now()
-  });
-
-  db.collection("ghws_enquiries").doc(enqObj.id).set(payload, { merge: true })
-    .then(() => {
-      console.log("[GHWS] Enquiry saved to Firestore:", enqObj.id);
-      updateStatusUi("☁️ Cloud Live", true);
-    })
-    .catch((err) => {
-      console.error("[GHWS] pushEnquiry failed:", enqObj.id, err && err.code, err && err.message);
-      updateStatusUi("☁️ Write Failed: " + ((err && err.code) || "error"), false);
-      if (typeof showToast === "function") {
-        showToast("Cloud save failed: " + ((err && err.code) || (err && err.message) || "Check rules"), "⚠️");
-      }
-
-      const fallbackPayload = Object.assign({}, payload);
-      if (fallbackPayload.paymentProofPhoto && fallbackPayload.paymentProofPhoto.length > 350000) {
-        fallbackPayload.paymentProofPhoto = fallbackPayload.paymentProofPhoto.slice(0, 120) + "...[LOCAL_HD]";
-      }
-      if (fallbackPayload.tenRupeeNotePhoto && fallbackPayload.tenRupeeNotePhoto.length > 350000) {
-        fallbackPayload.tenRupeeNotePhoto = fallbackPayload.tenRupeeNotePhoto.slice(0, 120) + "...[LOCAL_HD]";
-      }
-
-      db.collection("ghws_enquiries").doc(enqObj.id).set(fallbackPayload, { merge: true })
-        .catch((err2) => {
-          console.error("[GHWS] pushEnquiry fallback failed:", enqObj.id, err2 && err2.code, err2 && err2.message);
-        });
-    });
-      }
-function pushAllEnquiries(list) {
-        if (!db || !Array.isArray(list)) return;
-        list.forEach((enq, i) => {
-          if (enq && enq.id) {
-            const payload = Object.assign({}, enq, { _ts: enq._ts || (Date.now() - i) });
-            db.collection("ghws_enquiries").doc(enq.id).set(payload, { merge: true }).catch(() => {});
-          }
-        });
-      }
-
-      function pushCustomerRecord(custObj, isBlocked = false, isVerified = false) {
-        if (!db || !custObj || !custObj.phone) return;
-        db.collection("ghws_customers").doc(custObj.phone).set({
-          phone: custObj.phone,
-          name: custObj.name || "Customer",
-          firstLogin: custObj.firstLogin || "",
-          lastLogin: custObj.lastLogin || "",
-          loginCount: custObj.loginCount || 1,
-          blocked: Boolean(isBlocked),
-          verified: Boolean(isVerified && !isBlocked),
-          deviceId: custObj.deviceId || ""
-        }, { merge: true }).catch(() => {});
-      }
-
-      function pushCustomerStatus(phone, { blocked, verified }) {
-        if (!db || !phone) return;
-        const patch = { phone: phone };
-        if (blocked !== undefined) patch.blocked = Boolean(blocked);
-        if (verified !== undefined) patch.verified = Boolean(verified);
-        db.collection("ghws_customers").doc(phone).set(patch, { merge: true }).catch(() => {});
-      }
-
-      function pushBill(billObj) {
-        if (!db || !billObj || !billObj.id) return;
-        const payload = Object.assign({}, billObj, { _ts: billObj._ts || Date.now() });
-        db.collection("ghws_bills").doc(billObj.id).set(payload, { merge: true }).catch(() => {});
-      }
-
-      function pushConfig(cfgObj) {
-        if (!db || !cfgObj) return;
-        db.collection("ghws_meta").doc("config").set(cfgObj, { merge: true }).catch(() => {});
-      }
-
-      function syncAllLocalToCloud() {
-        if (!db) return false;
-        pushAllEnquiries(getEnquiriesList());
-        const blocked = getBlockedList();
-        const verified = getVerifiedList();
-        getCustomersList().forEach(c => pushCustomerRecord(c, blocked.includes(c.phone), verified.includes(c.phone)));
-        blocked.forEach(p => pushCustomerStatus(p, { blocked: true, verified: false }));
-        getSavedBillsList().forEach(b => pushBill(b));
-        pushConfig(getAppConfig());
-        return true;
-      }
-function refreshEnquiriesFromServer() {
-  if (!db) return;
-  db.collection("ghws_enquiries").get({ source: "server" }).then((snap) => {
-    const cloudList = [];
-    snap.forEach((doc) => {
-      const d = doc.data();
-      if (d && d.id) cloudList.push(d);
-    });
-    if (cloudList.length > 0) {
-      cloudList.sort((a, b) => Number(b._updatedTs || b._ts || 0) - Number(a._updatedTs || a._ts || 0));
-      writeJson(KEYS.ENQUIRIES, cloudList);
-      writeJson("ghws_v17_enquiries", cloudList);
-      updateEnquiryBadges();
-      updateCustomerEstimateBadges();
-      if (activeBottomNav === "enquiries") renderEnquiriesPage();
-      if (activeBottomNav === "estimates") renderCustomerEstimatesPage();
+  function pushEnquiry(enqObj) {
+    if (!db || !enqObj || !enqObj.id) {
+      console.error("[GHWS] pushEnquiry skipped: db or id missing", { hasDb: !!db, enqObj });
+      return;
     }
-    updateStatusUi("☁️ Cloud Live", true);
-  }).catch(() => {});
-}
-      return {
+    const normalizedCustomerPhone = enqObj.customerPhone
+      ? (normalizePhone10(enqObj.customerPhone) || String(enqObj.customerPhone).trim())
+      : "";
+    const payload = Object.assign({}, enqObj, {
+      customerPhone: normalizedCustomerPhone,
+      _ts: enqObj._ts || Date.now(),
+      _updatedTs: enqObj._updatedTs || Date.now()
+    });
+
+    db.collection("ghws_enquiries").doc(enqObj.id).set(payload, { merge: true })
+      .then(() => {
+        console.log("[GHWS] Enquiry saved to Firestore:", enqObj.id);
+        updateStatusUi("☁️ Cloud Live", true);
+      })
+      .catch((err) => {
+        console.error("[GHWS] pushEnquiry failed:", enqObj.id, err && err.code, err && err.message);
+        updateStatusUi("☁️ Write Failed: " + ((err && err.code) || "error"), false);
+        if (typeof showToast === "function") {
+          showToast("Cloud save failed: " + ((err && err.code) || (err && err.message) || "Check rules"), "⚠️");
+        }
+
+        const fallbackPayload = Object.assign({}, payload);
+        if (fallbackPayload.paymentProofPhoto && fallbackPayload.paymentProofPhoto.length > 350000) {
+          fallbackPayload.paymentProofPhoto = fallbackPayload.paymentProofPhoto.slice(0, 120) + "...[LOCAL_HD]";
+        }
+        if (fallbackPayload.tenRupeeNotePhoto && fallbackPayload.tenRupeeNotePhoto.length > 350000) {
+          fallbackPayload.tenRupeeNotePhoto = fallbackPayload.tenRupeeNotePhoto.slice(0, 120) + "...[LOCAL_HD]";
+        }
+
+        db.collection("ghws_enquiries").doc(enqObj.id).set(fallbackPayload, { merge: true })
+          .catch((err2) => {
+            console.error("[GHWS] pushEnquiry fallback failed:", enqObj.id, err2 && err2.code, err2 && err2.message);
+          });
+      });
+  }
+
+  function pushAllEnquiries(list) {
+    if (!db || !Array.isArray(list)) return;
+    list.forEach((enq, i) => {
+      if (enq && enq.id) {
+        const payload = Object.assign({}, enq, { _ts: enq._ts || (Date.now() - i) });
+        db.collection("ghws_enquiries").doc(enq.id).set(payload, { merge: true }).catch(() => {});
+      }
+    });
+  }
+
+  function pushCustomerRecord(custObj, isBlocked = false, isVerified = false) {
+    if (!db || !custObj || !custObj.phone) return;
+    db.collection("ghws_customers").doc(custObj.phone).set({
+      phone: custObj.phone,
+      name: custObj.name || "Customer",
+      firstLogin: custObj.firstLogin || "",
+      lastLogin: custObj.lastLogin || "",
+      loginCount: custObj.loginCount || 1,
+      blocked: Boolean(isBlocked),
+      verified: Boolean(isVerified && !isBlocked),
+      deviceId: custObj.deviceId || ""
+    }, { merge: true }).catch(() => {});
+  }
+
+  function pushCustomerStatus(phone, { blocked, verified }) {
+    if (!db || !phone) return;
+    const patch = { phone: phone };
+    if (blocked !== undefined) patch.blocked = Boolean(blocked);
+    if (verified !== undefined) patch.verified = Boolean(verified);
+    db.collection("ghws_customers").doc(phone).set(patch, { merge: true }).catch(() => {});
+  }
+
+  function pushBill(billObj) {
+    if (!db || !billObj || !billObj.id) return;
+    const payload = Object.assign({}, billObj, { _ts: billObj._ts || Date.now() });
+    db.collection("ghws_bills").doc(billObj.id).set(payload, { merge: true }).catch(() => {});
+  }
+
+  function pushConfig(cfgObj) {
+    if (!db || !cfgObj) return;
+    db.collection("ghws_meta").doc("config").set(cfgObj, { merge: true }).catch(() => {});
+  }
+
+  function syncAllLocalToCloud() {
+    if (!db) return false;
+    pushAllEnquiries(getEnquiriesList());
+    const blocked = getBlockedList();
+    const verified = getVerifiedList();
+    getCustomersList().forEach(c => pushCustomerRecord(c, blocked.includes(c.phone), verified.includes(c.phone)));
+    blocked.forEach(p => pushCustomerStatus(p, { blocked: true, verified: false }));
+    getSavedBillsList().forEach(b => pushBill(b));
+    pushConfig(getAppConfig());
+    return true;
+  }
+
+  function refreshEnquiriesFromServer() {
+    if (!db) return;
+    db.collection("ghws_enquiries").get({ source: "server" }).then((snap) => {
+      const cloudList = [];
+      snap.forEach((doc) => {
+        const d = doc.data();
+        if (d && d.id) cloudList.push(d);
+      });
+      if (cloudList.length > 0) {
+        cloudList.sort((a, b) => Number(b._updatedTs || b._ts || 0) - Number(a._updatedTs || a._ts || 0));
+        writeJson(KEYS.ENQUIRIES, cloudList);
+        writeJson("ghws_v17_enquiries", cloudList);
+        updateEnquiryBadges();
+        updateCustomerEstimateBadges();
+        if (activeBottomNav === "enquiries") renderEnquiriesPage();
+        if (activeBottomNav === "estimates") renderCustomerEstimatesPage();
+      }
+      updateStatusUi("☁️ Cloud Live", true);
+    }).catch(() => {});
+  }
+
+  return {
     init,
     pushEnquiry,
     pushEnquirySafe,
@@ -700,142 +707,10 @@ function refreshEnquiriesFromServer() {
     refreshEnquiriesFromServer,
     getStatus: () => ({ isConnected, statusLabel })
   };
-    })();
+})();
 
-    window.manualPushLocalToFirebase = function () {
-      const ok = GhwsFirebaseSync.syncAllLocalToCloud();
-      if (ok) {
-        showToast("All Enquiries, Customers, Bills & Config synced to Firebase Cloud!", "☁️");
-      } else {
-        showToast("Cloud offline — saved safely in local storage.", "⚠️");
-      }
-    };
 
-    function getCustomersList() {
-      return readJson(KEYS.CUSTOMERS, null) || readJson("ghws_v17_customers", null) || readJson("ghws_v16_customers", null) || readJson("ghws_v15_customers", null) || readJson("ghws_v13_customers", []);
-    }
-    function getBlockedList() {
-      return readJson(KEYS.BLOCKED, null) || readJson("ghws_v17_blocked", null) || readJson("ghws_v16_blocked", null) || readJson("ghws_v15_blocked", null) || readJson("ghws_v13_blocked", []);
-    }
-    function getVerifiedList() {
-      return readJson(KEYS.VERIFIED, []);
-    }
-    function normalizePhone10(val) {
-      const digits = String(val || "").replace(/\D/g, "");
-      return digits.length > 10 ? digits.slice(-10) : digits;
-    }
-    function isCustomerVerifiedPhone(phone) {
-  const clean = normalizePhone10(phone);
-  if (!clean) return false;
-  const verified = getVerifiedList().map(p => normalizePhone10(p));
-  const blocked = getBlockedList().map(p => normalizePhone10(p));
-  return verified.includes(clean) && !blocked.includes(clean);
-}
-    function getEnquiriesList() {
-      const primary = readJson(KEYS.ENQUIRIES, null);
-      if (Array.isArray(primary)) return primary;
-      const legacy = readJson("ghws_v17_enquiries", null) || readJson("ghws_v16_enquiries", null) || readJson("ghws_v15_enquiries", null) || readJson("ghws_v13_enquiries", []);
-      if (Array.isArray(legacy) && legacy.length > 0) {
-        writeJson(KEYS.ENQUIRIES, legacy);
-      }
-      return Array.isArray(legacy) ? legacy : [];
-    }
-function isSamePhone10(a, b) {
-  const pa = normalizePhone10(a);
-  const pb = normalizePhone10(b);
-  return Boolean(pa && pb && pa === pb);
-}
-    function saveEnquiriesList(list, changedEnqId = "") {
-      const nowEpoch = Date.now();
-      if (changedEnqId) {
-        const idx = list.findIndex(e => e.id === changedEnqId);
-        if (idx >= 0) list[idx]._updatedTs = nowEpoch;
-      }
-      writeJson(KEYS.ENQUIRIES, list);
-      writeJson("ghws_v17_enquiries", list);
-      if (changedEnqId) {
-        const target = list.find(e => e.id === changedEnqId);
-        if (target) GhwsFirebaseSync.pushEnquirySafe(target);
-      } else {
-        GhwsFirebaseSync.pushAllEnquiries(list);
-      }
-      updateEnquiryBadges();
-      updateCustomerEstimateBadges();
-    }
-    function getSavedBillsList() {
-      return readJson(KEYS.BILLS, null) || readJson("ghws_v17_bills", null) || readJson("ghws_v16_bills", null) || readJson("ghws_v15_bills", null) || readJson("ghws_v13_bills", []);
-    }
 
-    function escapeHtml(str) {
-      return String(str || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    }
-
-    function escapeAttr(str) {
-      return escapeHtml(str).replace(/'/g, "&#39;");
-    }
-
-    let toastTimeoutId = null;
-    function showToast(msg, emoji = "ℹ️") {
-      const el = document.getElementById("globalToast");
-      if (!el) return;
-      document.getElementById("toastEmoji").textContent = emoji;
-      document.getElementById("toastText").textContent = msg;
-      el.classList.remove("hidden");
-      clearTimeout(toastTimeoutId);
-      toastTimeoutId = setTimeout(() => el.classList.add("hidden"), 3400);
-    }
-
-    function normalizeItemNo(val) {
-      let s = String(val || "")
-        .replace(/[\u00A0\u2000-\u200D\uFEFF\s]+/g, "")
-        .replace(/^#+/, "")
-        .toUpperCase();
-      if (/^\d+\.0+$/.test(s)) {
-        s = s.replace(/\.0+$/, "");
-      }
-      return s;
-    }
-
-    function normalizeTenRupeeNote(val) {
-      return String(val || "")
-        .replace(/[\u00A0\u2000-\u200D\uFEFF\s\-_]+/g, "")
-        .toUpperCase();
-    }
-
-    function formatTenRupeeNoteDisplay(val) {
-      const clean = normalizeTenRupeeNote(val);
-      if (!clean) return "";
-      const m = clean.match(/^([0-9]{2}[A-Z])([0-9]{6})$/);
-      if (m) return `${m[1]} ${m[2]}`;
-      return clean;
-    }
-
-    function itemNoPhotoKey(itemNo) {
-      const norm = normalizeItemNo(itemNo);
-      return norm ? `itemno:${norm}` : "";
-    }
-
-    function sanitizeCleanDescription(desc, name) {
-      const d = String(desc || "").trim();
-      if (!d) return "";
-      const lower = d.toLowerCase();
-      if (
-        lower.startsWith("=") ||
-        lower.includes("image(") ||
-        lower.includes("encodeurl(") ||
-        lower.includes("api.qrserver.com") ||
-        lower.startsWith("http://") ||
-        lower.startsWith("https://")
-      ) {
-        return "";
-      }
-      if (name && d.toLowerCase() === String(name).trim().toLowerCase()) return "";
-      return d;
-    }
 
     // =====================================================================
     // PART E2: 4-STATE SMART STOCK PARSER (IN STOCK / LOW STOCK / OUT OF STOCK / ON THE WAY)
