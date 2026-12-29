@@ -547,6 +547,35 @@ window.firebaseConfig = firebaseConfig;
         );
         unsubscribers.push(unsubCfg);
       }
+        const pendingResendQueue = [];
+
+  function flushPendingEnquiryQueue() {
+    while (pendingResendQueue.length > 0) {
+      const nextEnq = pendingResendQueue.shift();
+      pushEnquiry(nextEnq);
+    }
+  }
+
+  async function pushEnquirySafe(enqObj) {
+    if (!enqObj || !enqObj.id) return;
+    if (document.body.classList.contains("owner-mode") && typeof firebase !== "undefined" && firebase.auth) {
+      const user = firebase.auth().currentUser;
+      if (!user || user.uid !== "AahNFPV7ue0yKUV4a8mdfwaPmnz2") {
+        pendingResendQueue.push(enqObj);
+        updateStatusUi("☁️ Auth Syncing...", false);
+        if (typeof showToast === "function") {
+          showToast("Owner login syncing… quote queued and will send automatically.", "⏳");
+        }
+        return;
+      }
+      try {
+        await user.getIdToken(true);
+      } catch (e) {
+        console.warn("[GHWS] Token refresh warning:", e);
+      }
+    }
+    return pushEnquiry(enqObj);
+  }
 
       function pushEnquiry(enqObj) {
   if (!db || !enqObj || !enqObj.id) {
