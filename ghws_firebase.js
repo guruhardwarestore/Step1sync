@@ -343,26 +343,38 @@ window.firebaseConfig = firebaseConfig;
       }
 
       function init() {
-        try {
-          if (typeof firebase === "undefined" || !firebase.initializeApp) {
-            updateStatusUi("☁️ Local Mode", false);
-            return false;
-          }
-          if (!firebase.apps || firebase.apps.length === 0) {
-                firebase.initializeApp(firebaseConfig);
-
-          }
-          db = firebase.firestore();
-          
-
-          updateStatusUi("☁️ Cloud Live", true);
-          startLiveListeners();
-          return true;
-        } catch (err) {
+      try {
+        if (typeof firebase === "undefined" || !firebase.initializeApp) {
           updateStatusUi("☁️ Local Mode", false);
           return false;
         }
+        if (!firebase.apps || firebase.apps.length === 0) {
+          firebase.initializeApp(firebaseConfig);
+        }
+        db = firebase.firestore();
+
+        if (firebase.auth) {
+          firebase.auth().setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
+          firebase.auth().onAuthStateChanged((user) => {
+            if (user && user.uid === "AahNFPV7ue0yKUV4a8mdfwaPmnz2") {
+              updateStatusUi("☁️ Cloud Live", true);
+              startLiveListeners();
+              flushPendingEnquiryQueue();
+            } else if (document.body.classList.contains("owner-mode")) {
+              updateStatusUi("☁️ Auth Required", false);
+            }
+          });
+        }
+
+        updateStatusUi("☁️ Connecting...", false);
+        startLiveListeners();
+        return true;
+      } catch (err) {
+        console.error("[GHWS] init failed:", err);
+        updateStatusUi("☁️ Local Mode", false);
+        return false;
       }
+    }
 
       function startLiveListeners() {
         if (!db) return;
