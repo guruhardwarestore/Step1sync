@@ -706,6 +706,11 @@ function refreshEnquiriesFromServer() {
       }
       return Array.isArray(legacy) ? legacy : [];
     }
+function isSamePhone10(a, b) {
+  const pa = normalizePhone10(a);
+  const pb = normalizePhone10(b);
+  return Boolean(pa && pb && pa === pb);
+}
     function saveEnquiriesList(list, changedEnqId = "") {
       const nowEpoch = Date.now();
       if (changedEnqId) {
@@ -716,7 +721,7 @@ function refreshEnquiriesFromServer() {
       writeJson("ghws_v17_enquiries", list);
       if (changedEnqId) {
         const target = list.find(e => e.id === changedEnqId);
-        if (target) GhwsFirebaseSync.pushEnquiry(target);
+        if (target) GhwsFirebaseSync.pushEnquirySafe(target);
       } else {
         GhwsFirebaseSync.pushAllEnquiries(list);
       }
