@@ -2249,7 +2249,7 @@ resetOwnerBillAndCartForm(true);
     function renderCustomerEstimatesPage() {
       const wrap = document.getElementById("customerEstimatesListContainer");
       const myPhone = currentSession?.phone || "";
-      const allMine = getNormalizedEnquiriesForView().filter(e => e.customerPhone === myPhone);
+      const allMine = getNormalizedEnquiriesForView().filter(e => isSamePhone10(e.customerPhone, myPhone));
       const quotedMine = allMine.filter(e => e.stage !== "PENDING");
       const pendingMine = allMine.filter(e => e.stage === "PENDING");
 
