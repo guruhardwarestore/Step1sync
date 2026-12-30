@@ -1535,7 +1535,8 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
     function updateCustomerEstimateBadges() {
       if (!currentSession || currentSession.role !== "customer") return;
       const myPhone = currentSession.phone;
-      const myEstimates = getNormalizedEnquiriesForView().filter(e => e.customerPhone === myPhone && e.stage !== "PENDING");
+      const myEstimates = getNormalizedEnquiriesForView().filter(e => isSamePhone10(e.customerPhone, myPhone) && e.stage !== "PENDING"
+);
       const actionNeededCount = myEstimates.filter(e => e.stage === "ESTIMATE_SEND" || e.noteRefillAllowed).length;
 
       const navBadge = document.getElementById("bottomCustEstBadge");
