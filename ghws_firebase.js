@@ -436,7 +436,7 @@ const GhwsFirebaseSync = (function () {
       if (firebase.auth) {
         firebase.auth().setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
         firebase.auth().onAuthStateChanged((user) => {
-          if (user && user.uid === "AahNFPV7ue0yKUV4a8mdfwaPmnz2") {
+          if (user && user.uid === "AahNFPV7ueOyKUV4a8mdfwaPmnz2") {
             updateStatusUi("☁️ Cloud Live", true);
             startLiveListeners();
             flushPendingEnquiryQueue();
@@ -588,7 +588,7 @@ const GhwsFirebaseSync = (function () {
     if (!enqObj || !enqObj.id) return Promise.resolve(false);
     if (typeof firebase !== "undefined" && firebase.auth) {
       const user = firebase.auth().currentUser;
-      if (document.body.classList.contains("owner-mode") && (!user || user.uid !== "AahNFPV7ue0yKUV4a8mdfwaPmnz2")) {
+      if (document.body.classList.contains("owner-mode") && (!user || user.uid !== "AahNFPV7ueOyKUV4a8mdfwaPmnz2")) {
         queuePendingEnquiry(enqObj);
         updateStatusUi("☁️ Auth Syncing...", false);
         if (typeof showToast === "function") {
