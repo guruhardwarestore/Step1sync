@@ -185,7 +185,11 @@
     function writeJson(key, val) {
       try {
         localStorage.setItem(key, JSON.stringify(val));
-      } catch (e) {}
+        return true;
+      } catch (e) {
+        console.warn("[GHWS] localStorage write failed for", key, e && e.name, e && e.message);
+        return false;
+      }
     }
 
     function extractDriveFileId(input) {
@@ -472,8 +476,7 @@ const GhwsFirebaseSync = (function () {
         const merged = mergeEnquiriesLists(localList, cloudList);
 
         if (merged.length > 0 || (snap.docChanges && snap.docChanges().length > 0)) {
-          writeJson(KEYS.ENQUIRIES, merged);
-          writeJson("ghws_v17_enquiries", merged);
+          persistEnquiriesCache(merged);
           updateEnquiryBadges();
           updateCustomerEstimateBadges();
           if (activeBottomNav === "enquiries") renderEnquiriesPage();
@@ -581,8 +584,8 @@ const GhwsFirebaseSync = (function () {
     unsubscribers.push(unsubCfg);
   }
 
-  async function pushEnquirySafe(enqObj) {
-    if (!enqObj || !enqObj.id) return;
+  function pushEnquirySafe(enqObj) {
+    if (!enqObj || !enqObj.id) return Promise.resolve(false);
     if (typeof firebase !== "undefined" && firebase.auth) {
       const user = firebase.auth().currentUser;
       if (document.body.classList.contains("owner-mode") && (!user || user.uid !== "AahNFPV7ue0yKUV4a8mdfwaPmnz2")) {
@@ -591,14 +594,7 @@ const GhwsFirebaseSync = (function () {
         if (typeof showToast === "function") {
           showToast("Owner login syncing… quote queued and will send automatically.", "⏳");
         }
-        return;
-      }
-      if (user) {
-        try {
-          await user.getIdToken(true);
-        } catch (e) {
-          console.warn("[GHWS] Token refresh warning:", e);
-        }
+        return Promise.resolve(false);
       }
     }
     return pushEnquiry(enqObj);
@@ -607,21 +603,30 @@ const GhwsFirebaseSync = (function () {
   function pushEnquiry(enqObj) {
     if (!db || !enqObj || !enqObj.id) {
       console.error("[GHWS] pushEnquiry skipped: db or id missing", { hasDb: !!db, enqObj });
-      return;
+      return Promise.resolve(false);
     }
     const normalizedCustomerPhone = enqObj.customerPhone
       ? (normalizePhone10(enqObj.customerPhone) || String(enqObj.customerPhone).trim())
       : "";
+    const leanItems = Array.isArray(enqObj.items)
+      ? enqObj.items.map(it => {
+          if (!it || typeof it !== "object") return it;
+          const photo = typeof it.photo === "string" && it.photo.startsWith("data:") ? "" : (it.photo || "");
+          return Object.assign({}, it, { photo });
+        })
+      : enqObj.items;
     const payload = Object.assign({}, enqObj, {
       customerPhone: normalizedCustomerPhone,
+      items: leanItems,
       _ts: enqObj._ts || Date.now(),
       _updatedTs: enqObj._updatedTs || Date.now()
     });
 
-    db.collection("ghws_enquiries").doc(enqObj.id).set(payload, { merge: true })
+    return db.collection("ghws_enquiries").doc(enqObj.id).set(payload, { merge: true })
       .then(() => {
         console.log("[GHWS] Enquiry saved to Firestore:", enqObj.id);
         updateStatusUi("☁️ Cloud Live", true);
+        return true;
       })
       .catch((err) => {
         console.error("[GHWS] pushEnquiry failed:", enqObj.id, err && err.code, err && err.message);
@@ -637,9 +642,11 @@ const GhwsFirebaseSync = (function () {
           }
         });
 
-        db.collection("ghws_enquiries").doc(enqObj.id).set(fallbackPayload, { merge: true })
+        return db.collection("ghws_enquiries").doc(enqObj.id).set(fallbackPayload, { merge: true })
+          .then(() => true)
           .catch((err2) => {
             console.error("[GHWS] pushEnquiry fallback failed:", enqObj.id, err2 && err2.code, err2 && err2.message);
+            return false;
           });
       });
   }
@@ -711,8 +718,7 @@ const GhwsFirebaseSync = (function () {
       });
       if (cloudList.length > 0) {
         const merged = mergeEnquiriesLists(getEnquiriesList(), cloudList);
-        writeJson(KEYS.ENQUIRIES, merged);
-        writeJson("ghws_v17_enquiries", merged);
+        persistEnquiriesCache(merged);
         updateEnquiryBadges();
         updateCustomerEstimateBadges();
         if (activeBottomNav === "enquiries") renderEnquiriesPage();
@@ -771,14 +777,62 @@ window.manualPushLocalToFirebase = function () {
       const blocked = getBlockedList().map(p => normalizePhone10(p));
       return verified.includes(clean) && !blocked.includes(clean);
     }
+
+    let inMemoryEnquiries = null;
+
+    function makeLeanEnquiriesForStorage(list) {
+      if (!Array.isArray(list)) return [];
+      return list.map(enq => {
+        if (!enq || typeof enq !== "object") return enq;
+        const copy = Object.assign({}, enq);
+        ["paymentProofPhoto", "tenRupeeNotePhoto", "ownerCollectedNotePhoto", "dispatchReceiptPhoto"].forEach(field => {
+          if (typeof copy[field] === "string" && copy[field].startsWith("data:")) {
+            copy[field] = "";
+          }
+        });
+        if (Array.isArray(copy.items)) {
+          copy.items = copy.items.map(it => {
+            if (!it || typeof it !== "object") return it;
+            if (typeof it.photo === "string" && it.photo.startsWith("data:")) {
+              return Object.assign({}, it, { photo: "" });
+            }
+            return it;
+          });
+        }
+        return copy;
+      });
+    }
+
+    function persistEnquiriesCache(list) {
+      const safeList = Array.isArray(list) ? list : [];
+      inMemoryEnquiries = safeList;
+      // Remove duplicate legacy key first to reclaim up to ~4.6 MB of localStorage quota.
+      try {
+        localStorage.removeItem("ghws_v17_enquiries");
+      } catch (e) {}
+      const lean = makeLeanEnquiriesForStorage(safeList);
+      writeJson(KEYS.ENQUIRIES, lean);
+    }
+
+    function invalidateEnquiriesMemoryCache() {
+      inMemoryEnquiries = null;
+    }
+
     function getEnquiriesList() {
+      if (Array.isArray(inMemoryEnquiries)) return inMemoryEnquiries;
       const primary = readJson(KEYS.ENQUIRIES, null);
-      if (Array.isArray(primary)) return primary;
-      const legacy = readJson("ghws_v17_enquiries", null) || readJson("ghws_v16_enquiries", null) || readJson("ghws_v15_enquiries", null) || readJson("ghws_v13_enquiries", []);
-      if (Array.isArray(legacy) && legacy.length > 0) {
-        writeJson(KEYS.ENQUIRIES, legacy);
+      if (Array.isArray(primary)) {
+        inMemoryEnquiries = primary;
+        return inMemoryEnquiries;
       }
-      return Array.isArray(legacy) ? legacy : [];
+      const legacy = readJson("ghws_v17_enquiries", null) || readJson("ghws_v16_enquiries", null) || readJson("ghws_v15_enquiries", null) || readJson("ghws_v13_enquiries", []);
+      const resolved = Array.isArray(legacy) ? legacy : [];
+      if (resolved.length > 0) {
+        persistEnquiriesCache(resolved);
+      } else {
+        inMemoryEnquiries = resolved;
+      }
+      return inMemoryEnquiries;
     }
     function isSamePhone10(a, b) {
       const pa = normalizePhone10(a);
@@ -791,16 +845,17 @@ window.manualPushLocalToFirebase = function () {
         const idx = list.findIndex(e => e.id === changedEnqId);
         if (idx >= 0) list[idx]._updatedTs = nowEpoch;
       }
-      writeJson(KEYS.ENQUIRIES, list);
-      writeJson("ghws_v17_enquiries", list);
+      persistEnquiriesCache(list);
+      let writePromise = Promise.resolve(true);
       if (changedEnqId) {
         const target = list.find(e => e.id === changedEnqId);
-        if (target) GhwsFirebaseSync.pushEnquirySafe(target);
+        if (target) writePromise = GhwsFirebaseSync.pushEnquirySafe(target);
       } else {
         GhwsFirebaseSync.pushAllEnquiries(list);
       }
       updateEnquiryBadges();
       updateCustomerEstimateBadges();
+      return writePromise;
     }
     function getSavedBillsList() {
       return readJson(KEYS.BILLS, null) || readJson("ghws_v17_bills", null) || readJson("ghws_v16_bills", null) || readJson("ghws_v15_bills", null) || readJson("ghws_v13_bills", []);

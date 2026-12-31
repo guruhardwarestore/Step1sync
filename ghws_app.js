@@ -909,7 +909,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
           brand: it.brand,
           name: it.name,
           unit: it.unit || "Pc",
-          photo: it.photo || "",
+          photo: (typeof it.photo === "string" && !it.photo.startsWith("data:")) ? it.photo : "",
           qty: Number(it.qty) || 1,
           rh: Number(it.rh || 0),
           rl: Number(it.rl || 0),
@@ -2154,7 +2154,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       showToast("Estimate message copied!", "📋");
     };
 
-    window.confirmAndLaunchEstimateWhatsApp = function () {
+    window.confirmAndLaunchEstimateWhatsApp = async function () {
       if (!pendingModalPayload) return;
       const p = pendingModalPayload;
       const list = getEnquiriesList();
@@ -2207,17 +2207,27 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
           deliveryDoneMessage: ""
         });
       }
-      saveEnquiriesList(list, p.enqId);
+      const savePromise = saveEnquiriesList(list, p.enqId);
       renderEnquiriesPage();
       window.closeEstimateQrModal();
-pendingModalPayload = null;
-resetOwnerBillAndCartForm(true);
-      
+      pendingModalPayload = null;
+      resetOwnerBillAndCartForm(true);
+
+      // Give Firestore a brief window to persist ESTIMATE_SEND before Android switches to WhatsApp.
+      const savedOk = await Promise.race([
+        Promise.resolve(savePromise),
+        new Promise((resolve) => setTimeout(() => resolve("timeout"), 2500))
+      ]);
+
       const waUrl = /^\d{10}$/.test(p.customerPhone)
         ? `https://wa.me/91${p.customerPhone}?text=${encodeURIComponent(p.waText)}`
         : `https://wa.me/?text=${encodeURIComponent(p.waText)}`;
       launchDirectWhatsAppUrl(waUrl);
-      showToast("Estimate sent & confirmed in Customer App + WhatsApp!", "✅");
+      if (savedOk === true) {
+        showToast("Estimate saved to Cloud & opened in WhatsApp!", "✅");
+      } else {
+        showToast("WhatsApp opened — estimate syncing to Cloud in background.", "⏳");
+      }
     };
 
     window.onCustomerDeliveryMethodChange = function (estId) {
@@ -3787,6 +3797,7 @@ resetOwnerBillAndCartForm(true);
     // =====================================================================
     window.addEventListener("storage", (ev) => {
       if (ev.key === KEYS.ENQUIRIES) {
+        if (typeof invalidateEnquiriesMemoryCache === "function") invalidateEnquiriesMemoryCache();
         updateEnquiryBadges();
         updateCustomerEstimateBadges();
         if (activeBottomNav === "enquiries") renderEnquiriesPage();
