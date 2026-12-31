@@ -1,5 +1,4 @@
-<style>
-    :root {
+:root {
       --espresso-950: #1A100C;
       --espresso-900: #241711;
       --espresso-800: #2E1D15;
@@ -179,4 +178,3 @@
       body { background: #FFFFFF !important; }
       main { padding-top: 12px !important; padding-bottom: 12px !important; }
     }
-  </style>

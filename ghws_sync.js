@@ -744,12 +744,13 @@
       const cfg = getAppConfig();
       const fileId = cfg.driveXlsxFileId || extractDriveFileId(cfg.driveXlsxUrl);
       if (!fileId) return 0;
-        const cachedPhotoCount = Object.keys(photoCache || {}).filter(k => k.startsWith("itemno:")).length;
-  if (!isManual && cachedPhotoCount > 0) {
-    updateCachedPhotoBadge();
-    return cachedPhotoCount;
-  }
-      
+      const cachedPhotoCount = Object.keys(photoCache || {}).filter(k => k.startsWith("itemno:")).length;
+      if (!isManual) {
+        // Google Drive direct download URLs do not send CORS headers to browser fetches.
+        // Avoid spamming CORS errors every 30s; keep cached/sheet photos and let users trigger manual sync or upload .xlsx.
+        updateCachedPhotoBadge();
+        return cachedPhotoCount;
+      }
 
       const statusEl = document.getElementById("drivePhotoSyncStatusText");
       const downloadUrls = [

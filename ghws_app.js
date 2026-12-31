@@ -8,39 +8,60 @@
       return found ? (Number(found.qty) || 0) : 0;
     }
 
+    function normalizeFilterToken(val) {
+      return String(val || "").replace(/\s+/g, " ").trim().toUpperCase();
+    }
+
+    window.syncHeaderPadding = function () {
+      const header = document.getElementById("fixedTopHeader");
+      const main = document.getElementById("middleScrollWorkspace");
+      if (!header || !main) return;
+      const h = Math.ceil(header.getBoundingClientRect().height);
+      if (h > 0) {
+        main.style.paddingTop = `${h + 12}px`;
+      }
+    };
+
     function populateFilterDropdowns() {
-      const cats = new Set();
-      const brands = new Set();
+      const catMap = new Map();
+      const brandMap = new Map();
       PRODUCTS.forEach(p => {
-        if (p.c) cats.add(p.c);
-        if (p.b) brands.add(p.b);
+        if (p.c) {
+          const norm = normalizeFilterToken(p.c);
+          if (norm && !catMap.has(norm)) catMap.set(norm, String(p.c).replace(/\s+/g, " ").trim());
+        }
+        if (p.b) {
+          const norm = normalizeFilterToken(p.b);
+          if (norm && !brandMap.has(norm)) brandMap.set(norm, String(p.b).replace(/\s+/g, " ").trim());
+        }
       });
 
       const catSel = document.getElementById("selectCategoryFilter");
       const prevCat = catSel.value;
-      catSel.innerHTML = `<option value="ALL">All Head / Cat (${cats.size})</option>`;
-      Array.from(cats).sort().forEach(c => {
+      catSel.innerHTML = `<option value="ALL">All Head / Cat (${catMap.size})</option>`;
+      Array.from(catMap.entries()).sort((a, b) => a[0].localeCompare(b[0])).forEach(([norm, label]) => {
         const opt = document.createElement("option");
-        opt.value = c;
-        opt.textContent = c;
+        opt.value = norm;
+        opt.textContent = label;
         catSel.appendChild(opt);
       });
-      if (cats.has(prevCat)) catSel.value = prevCat;
+      if (catMap.has(prevCat)) catSel.value = prevCat;
 
       const brandSel = document.getElementById("selectBrandFilter");
       const prevBrand = brandSel.value;
-      brandSel.innerHTML = `<option value="ALL">All Brands (${brands.size})</option>`;
-      Array.from(brands).sort().forEach(b => {
+      brandSel.innerHTML = `<option value="ALL">All Brands (${brandMap.size})</option>`;
+      Array.from(brandMap.entries()).sort((a, b) => a[0].localeCompare(b[0])).forEach(([norm, label]) => {
         const opt = document.createElement("option");
-        opt.value = b;
-        opt.textContent = b;
+        opt.value = norm;
+        opt.textContent = label;
         brandSel.appendChild(opt);
       });
-      if (brands.has(prevBrand)) brandSel.value = prevBrand;
+      if (brandMap.has(prevBrand)) brandSel.value = prevBrand;
     }
 
     window.toggleFilterDrawer = function () {
       document.getElementById("filterDrawerPanel").classList.toggle("hidden");
+      window.syncHeaderPadding();
     };
 
     window.resetAllFilters = function () {
@@ -66,7 +87,7 @@
       document.body.classList.toggle("photo-grid-mode", photoGalleryMode === "grid");
       document.body.classList.toggle("compact-cards", photoGalleryMode === "compact");
       const label = photoGalleryMode === "grid"
-        ? "2-Col Photo Grid"
+        ? "Photo Grid"
         : photoGalleryMode === "compact"
           ? "Compact Photo"
           : "Large Photo";
@@ -159,8 +180,8 @@
       const isOwnerMode = document.body.classList.contains("owner-mode");
 
       filteredProducts = PRODUCTS.filter(p => {
-        if (cat !== "ALL" && p.c !== cat) return false;
-        if (brand !== "ALL" && p.b !== brand) return false;
+        if (cat !== "ALL" && normalizeFilterToken(p.c) !== cat) return false;
+        if (brand !== "ALL" && normalizeFilterToken(p.b) !== brand) return false;
         if (stockFilter !== "ALL") {
           const st = getProductStockState(p).state;
           if (stockFilter === "IN_STOCK" && st !== "in_stock") return false;
@@ -185,10 +206,13 @@
 
       const grid = document.getElementById("productsGridContainer");
       if (slice.length === 0) {
+        const emptyHint = isOwnerMode
+          ? "Try clearing your search or syncing ENTRY PAGE from Settings."
+          : "Try clearing your search or resetting filters.";
         grid.innerHTML = `
           <div class="col-span-full bg-white rounded-2xl border border-[#E7DDD0] p-8 text-center space-y-2">
             <p class="text-sm font-black text-[#241711]">No matching products found</p>
-            <p class="text-xs text-stone-500">Try clearing your search or syncing ENTRY PAGE from Settings.</p>
+            <p class="text-xs text-stone-500">${emptyHint}</p>
           </div>`;
         return;
       }
@@ -869,7 +893,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       const cPhone = normalizePhone10(currentSession?.phone || document.getElementById("cartCustomerPhone").value) || "9999999999";
       const cNote = (document.getElementById("custCartOptionalNote")?.value || "").trim();
 
-      const enqId = "ENQ-" + String(Date.now()).slice(-6);
+      const enqId = generateUniqueGhwsId("ENQ");
       const nowStr = formatEstimateDateTime(new Date());
 
       const newEnquiry = {
@@ -1122,13 +1146,12 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       }
 
       list[idx].loadedToBill = true;
-      list[idx].stage = "BILLED";
       saveEnquiriesList(list, enqId);
       updateCartCountBadge();
       window.switchBottomNav("cart");
       window.renderCartView();
       window.validateBillLocks();
-      showToast(`Verified order ${enq.id} loaded into Bill!`, "🧾");
+      showToast(`Verified order ${enq.id} loaded into Bill! Click Save Bill to finalize.`, "🧾");
     };
 
     window.ownerResetTenRupeeNoteForRefill = function (enqId) {
@@ -1331,7 +1354,8 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       const receiver = (document.getElementById("ownerBillReceiver")?.value || "").trim();
 
       if ((utr || noteNo) && window.validateBillLocks()) {
-        showToast("Warning: Duplicate UTR or ₹10 Note detected! Check alert box.", "⚠️");
+        showToast("Blocked: Duplicate UTR or ₹10 Note detected! Resolve warning before saving.", "🚫");
+        return;
       }
 
       const items = cart.map(it => {
@@ -1346,7 +1370,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       const paid = Math.max(0, parseFloat(document.getElementById("ownerBillPaid").value) || 0);
 
       const newBill = {
-        id: "BILL-" + String(Date.now()).slice(-5),
+        id: generateUniqueGhwsId("BILL"),
         _ts: Date.now(),
         date: dateStr,
         party: partyName,
@@ -3615,24 +3639,26 @@ resetOwnerBillAndCartForm(true);
     };
 
     window.toggleBlockCustomerPhone = function (phone) {
-      const blocked = getBlockedList();
-      const verified = getVerifiedList();
-      const idx = blocked.indexOf(phone);
+      const clean = normalizePhone10(phone);
+      if (!clean) return;
+      const blocked = getBlockedList().map(p => normalizePhone10(p)).filter(Boolean);
+      const verified = getVerifiedList().map(p => normalizePhone10(p)).filter(Boolean);
+      const idx = blocked.indexOf(clean);
       let nowBlocked = false;
       if (idx >= 0) {
         blocked.splice(idx, 1);
         nowBlocked = false;
-        showToast(`Unblocked +91 ${phone} (moved to Yet to Verify)`, "✅");
+        showToast(`Unblocked +91 ${clean} (moved to Yet to Verify)`, "✅");
       } else {
-        blocked.push(phone);
+        blocked.push(clean);
         nowBlocked = true;
-        const vIdx = verified.indexOf(phone);
+        const vIdx = verified.indexOf(clean);
         if (vIdx >= 0) verified.splice(vIdx, 1);
-        showToast(`Blocked +91 ${phone}`, "🚫");
+        showToast(`Blocked +91 ${clean}`, "🚫");
       }
       writeJson(KEYS.BLOCKED, blocked);
       writeJson(KEYS.VERIFIED, verified);
-      GhwsFirebaseSync.pushCustomerStatus(phone, { blocked: nowBlocked, verified: false });
+      GhwsFirebaseSync.pushCustomerStatus(clean, { blocked: nowBlocked, verified: false });
       window.renderSettingsCustomersList();
       if (activeBottomNav === "enquiries") renderEnquiriesPage();
     };
@@ -3689,12 +3715,14 @@ resetOwnerBillAndCartForm(true);
     };
 
     window.unlinkLockedSheet = function () {
+      if (!window.confirm("Unlink the Google Sheet on Cloud for ALL devices and customers?")) return;
       saveAppConfig({ sheetId: "", isDriveFileLink: false });
       document.getElementById("sheetUrlOrIdInput").value = "";
       showToast("Google Sheet unlinked.", "ℹ️");
     };
 
     window.resetCatalogueToNil = async function () {
+      if (!window.confirm("Reset local catalogue & photo cache to 0 items? Your Enquiries, Bills, and Cloud Google Sheet link will stay safe.")) return;
       if (autoSyncTimerId) clearInterval(autoSyncTimerId);
       PRODUCTS = [];
       isShowingSamplePreview = false;
@@ -3708,9 +3736,6 @@ resetOwnerBillAndCartForm(true);
       localStorage.removeItem("ghws_v16_products_cache");
       localStorage.removeItem("ghws_v15_products_cache");
       localStorage.removeItem("ghws_v13_products_cache");
-      localStorage.removeItem(KEYS.ENQUIRIES);
-      localStorage.removeItem("ghws_v17_enquiries");
-      localStorage.removeItem(KEYS.BILLS);
       saveAppConfig({
         sheetId: "",
         sheetTab: LOCKED_RATE_TAB,
@@ -3718,7 +3743,7 @@ resetOwnerBillAndCartForm(true);
         driveXlsxUrl: PERMANENT_DRIVE_XLSX_URL,
         driveXlsxFileId: PERMANENT_DRIVE_XLSX_ID,
         driveLinkLocked: true
-      });
+      }, true);
       await PhotoCacheDB.clear();
       document.getElementById("samplePreviewBanner").classList.add("hidden");
       updateCachedPhotoBadge();
@@ -3727,7 +3752,7 @@ resetOwnerBillAndCartForm(true);
       populateFilterDropdowns();
       renderCatalogueGrid();
       updateProductCountHeader();
-      showToast("Catalogue reset to Nil (0 items).", "🗑️");
+      showToast("Local catalogue cache reset to 0 items. Enquiries & Bills preserved.", "🗑️");
     };
 
     window.savePaymentAndPinConfig = function () {
@@ -3749,7 +3774,12 @@ resetOwnerBillAndCartForm(true);
       }
       saveAppConfig(updates);
       document.getElementById("settingsOwnerPinInput").value = "";
-      showToast("Online Estimate UPI ID & Owner PIN saved & synced to Cloud!", "✅");
+      showToast(
+        newPin
+          ? "UPI ID synced to Cloud & Owner PIN updated locally on this device!"
+          : "Online Estimate UPI ID saved & synced to Cloud!",
+        "✅"
+      );
     };
 
     // =====================================================================
@@ -3786,9 +3816,18 @@ resetOwnerBillAndCartForm(true);
       runSilentBackgroundSync();
     });
 
+    window.addEventListener("resize", () => {
+      if (typeof window.syncHeaderPadding === "function") window.syncHeaderPadding();
+    });
+
     window.addEventListener("DOMContentLoaded", async () => {
       try {
         getOrCreateDeviceId();
+        const headerEl = document.getElementById("fixedTopHeader");
+        if (headerEl && typeof ResizeObserver !== "undefined") {
+          new ResizeObserver(() => window.syncHeaderPadding()).observe(headerEl);
+        }
+        window.syncHeaderPadding();
         GhwsFirebaseSync.init();
         await initializeDatasetOnStartup();
         updateSettingsCustomerBadge();
@@ -3806,7 +3845,7 @@ resetOwnerBillAndCartForm(true);
           startThirtySecondAutoSync();
         }
 
-        
+        window.syncHeaderPadding();
         runSilentBackgroundSync();
       } catch (err) {
         console.error("Startup init warning:", err);

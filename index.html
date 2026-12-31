@@ -140,6 +140,35 @@
             />
           </div>
 
+          <div id="ownerFirebaseAuthFields" class="hidden space-y-2.5 bg-[#FFFBEB] border border-[#F59E0B]/70 rounded-2xl p-3">
+            <p class="text-[11px] font-black text-[#78350F]">☁️ Firebase Cloud Auth Required</p>
+            <div>
+              <label for="ownerAuthEmailInput" class="block text-[10px] font-extrabold uppercase tracking-wider text-[#241711] mb-1">
+                Owner Email
+              </label>
+              <input
+                id="ownerAuthEmailInput"
+                type="email"
+                autocomplete="username"
+                placeholder="owner@example.com"
+                class="w-full px-3 py-2 rounded-xl border border-[#D6C7B5] bg-white text-xs font-bold outline-none focus:border-[#F59E0B]"
+              />
+            </div>
+            <div>
+              <label for="ownerAuthPasswordInput" class="block text-[10px] font-extrabold uppercase tracking-wider text-[#241711] mb-1">
+                Firebase Password
+              </label>
+              <input
+                id="ownerAuthPasswordInput"
+                type="password"
+                autocomplete="current-password"
+                placeholder="Enter Firebase password"
+                class="w-full px-3 py-2 rounded-xl border border-[#D6C7B5] bg-white text-xs font-bold outline-none focus:border-[#F59E0B]"
+                onkeydown="if(event.key==='Enter'){ event.preventDefault(); event.stopPropagation(); window.verifyOwnerPassword(event); return false; }"
+              />
+            </div>
+          </div>
+
           <div id="loginPinError" class="hidden bg-red-50 border border-red-300 text-red-800 text-xs font-bold p-3 rounded-xl">
             Incorrect PIN! Please try again.
           </div>
@@ -267,7 +296,7 @@
         </div>
 
         <!-- ROW 2: Search Bar + Action Buttons -->
-        <div class="flex items-center gap-1.5">
+        <div id="headerSearchRow" class="flex items-center gap-1.5">
           <div class="relative flex-1 min-w-0">
             <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400 text-xs pointer-events-none">🔍</span>
             <input
@@ -320,7 +349,7 @@
             id="btnToggleDensity"
             type="button"
             onclick="window.toggleCardDensity()"
-            title="Cycle Photo View: Large Photo (104px) / 2-Col Photo Grid / Compact Card (68px)"
+            title="Cycle Photo View: Large Photo (104px) / Photo Grid / Compact Card (68px)"
             aria-label="Cycle Photo Card Layout"
             class="w-9 h-9 rounded-xl bg-[#2E1D15] hover:bg-[#422B20] border border-[#F59E0B]/50 text-[#FBBF24] flex items-center justify-center shrink-0 transition cursor-pointer"
           >
@@ -396,7 +425,7 @@
     </header>
 
     <!-- MIDDLE SCROLLABLE WORKSPACE -->
-    <main id="middleScrollWorkspace" class="flex-1 w-full max-w-3xl mx-auto px-3 pt-[118px] pb-[86px] space-y-3">
+    <main id="middleScrollWorkspace" class="flex-1 w-full max-w-3xl mx-auto px-3 pt-[118px] pb-[104px] space-y-3">
 
       <div id="sheetNoticeBanner" class="owner-only hidden bg-[#FFFBEB] border-2 border-[#F59E0B] rounded-2xl p-3 text-xs text-[#241711] flex items-center justify-between gap-2">
         <span id="sheetNoticeText">Set Google Sheet / Drive .xlsx sharing to Anyone with link (Viewer), or upload .xlsx to cache photos.</span>

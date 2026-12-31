@@ -1,11 +1,7 @@
 // =========================================================================
 // PART F: DIRECT CUSTOMER LOGIN + BLOCK LIST + OWNER PIN + SILENT DEVICE ID
 // =========================================================================
-function normalizePhone10(raw) {
-  let digits = String(raw || "").replace(/\D/g, "");
-  if (digits.length === 12 && digits.startsWith("91")) digits = digits.slice(2);
-  return digits;
-}
+// Uses canonical normalizePhone10() defined in ghws_firebase.js
 
 function getOrCreateDeviceId() {
   let id = "";
@@ -147,6 +143,10 @@ window.backToMobileInput = function () {
   document.getElementById("loginStepOwnerPin").classList.add("hidden");
   document.getElementById("loginStepMobile").classList.remove("hidden");
   document.getElementById("loginPinError").classList.add("hidden");
+  const authFields = document.getElementById("ownerFirebaseAuthFields");
+  if (authFields) authFields.classList.add("hidden");
+  const pwEl = document.getElementById("ownerAuthPasswordInput");
+  if (pwEl) pwEl.value = "";
 };
 
 const OWNER_AUTH_EMAIL = "rekeysaluja@gmail.com";
@@ -190,6 +190,9 @@ window.verifyOwnerPassword = async function (ev) {
   const pinInput = document.getElementById("ownerPasswordInput");
   const enteredPin = String(pinInput ? pinInput.value : "").trim();
   const pinErr = document.getElementById("loginPinError");
+  const authFields = document.getElementById("ownerFirebaseAuthFields");
+  const emailEl = document.getElementById("ownerAuthEmailInput");
+  const pwEl = document.getElementById("ownerAuthPasswordInput");
 
   const expectedPin = String(
     (cfg && cfg.ownerPin) || (typeof DEFAULT_OWNER_PIN !== "undefined" ? DEFAULT_OWNER_PIN : "")
@@ -207,22 +210,26 @@ window.verifyOwnerPassword = async function (ev) {
     return false;
   }
 
-  if (pinErr) {
-    pinErr.textContent = "PIN OK. Checking Firebase Auth...";
-    pinErr.classList.remove("hidden");
-  }
-
   try {
     const auth = typeof firebase !== "undefined" && firebase.auth ? firebase.auth() : null;
     if (!auth || !auth.currentUser || auth.currentUser.email !== OWNER_AUTH_EMAIL) {
-      const email = (window.prompt("Owner Email:", OWNER_AUTH_EMAIL) || "").trim();
-      const password = email ? window.prompt("Owner Password:") || "" : "";
+      if (authFields) authFields.classList.remove("hidden");
+      if (emailEl && !emailEl.value.trim()) {
+        emailEl.value = OWNER_AUTH_EMAIL;
+      }
+      const email = String(emailEl ? emailEl.value : "").trim();
+      const password = String(pwEl ? pwEl.value : "");
       if (!email || !password) {
         if (pinErr) {
-          pinErr.textContent = "Sign-in cancelled. Enter email & password to unlock Owner mode.";
+          pinErr.textContent = "PIN verified. Enter your Firebase Email & Password above to unlock Owner mode.";
           pinErr.classList.remove("hidden");
         }
+        if (pwEl) pwEl.focus();
         return false;
+      }
+      if (pinErr) {
+        pinErr.textContent = "PIN OK. Verifying Firebase Auth...";
+        pinErr.classList.remove("hidden");
       }
       const res = await Promise.race([
         ensureOwnerFirebaseAuth(email, password),
@@ -235,10 +242,13 @@ window.verifyOwnerPassword = async function (ev) {
           pinErr.textContent = `Cloud Auth required: ${(res && res.reason) || "Sign-in failed."}`;
           pinErr.classList.remove("hidden");
         }
+        if (pwEl) pwEl.value = "";
         return false;
       }
+      if (pwEl) pwEl.value = "";
     }
 
+    if (authFields) authFields.classList.add("hidden");
     if (pinErr) pinErr.classList.add("hidden");
 
     const ownerPhone =
@@ -266,7 +276,7 @@ function enterAppSession(session, isRestore = false) {
   document.getElementById("loginScreen").classList.add("hidden");
   document.getElementById("appShell").classList.remove("hidden");
 
-  const bottomWaAnchor = document.getElementById("navBtnCustomerWhatsapp");
+  const bottomWaAnchor = document.getElementById("navBtnCustomerWhatsApp");
   if (bottomWaAnchor) bottomWaAnchor.href = getStoreGeneralWhatsAppUrl();
 
   if (session.role === "owner") {
@@ -295,6 +305,7 @@ function enterAppSession(session, isRestore = false) {
   updateEnquiryBadges();
   updateCustomerEstimateBadges();
   renderCatalogueGrid();
+  if (typeof window.syncHeaderPadding === "function") window.syncHeaderPadding();
   startThirtySecondAutoSync();
 }
 
@@ -365,11 +376,17 @@ window.switchAppViewMode = function (mode) {
   window.switchBottomNav("catalogue");
   renderCatalogueGrid();
   window.renderCartView();
+  if (typeof window.syncHeaderPadding === "function") window.syncHeaderPadding();
 };
 
 window.switchBottomNav = function (tab) {
   activeBottomNav = tab;
   const isOwnerMode = document.body.classList.contains("owner-mode");
+
+  const searchRow = document.getElementById("headerSearchRow");
+  const filterDrawer = document.getElementById("filterDrawerPanel");
+  if (searchRow) searchRow.classList.toggle("hidden", tab !== "catalogue");
+  if (filterDrawer && tab !== "catalogue") filterDrawer.classList.add("hidden");
 
   const viewCat = document.getElementById("viewCatalogueSection");
   const viewCustEst = document.getElementById("viewCustomerEstimatesSection");
@@ -406,4 +423,5 @@ window.switchBottomNav = function (tab) {
   }
 
   if (tab === "cart") window.renderCartView();
+  if (typeof window.syncHeaderPadding === "function") window.syncHeaderPadding();
 };
