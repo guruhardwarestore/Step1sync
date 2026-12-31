@@ -418,9 +418,11 @@ const GhwsFirebaseSync = (function () {
               : Object.assign({}, cloudVal, localVal);
 
             if (localVal.stage === "BILLED" || cloudVal.stage === "BILLED") {
-              base.stage = "BILLED";
-            } else if (cloudVal.stage && cloudVal.stage !== "ENQUIRY" && cloudUpdated >= localUpdated) {
-              base.stage = cloudVal.stage;
+  base.stage = "BILLED";
+} else if (cloudVal.stage && cloudVal.stage !== "PENDING" && cloudVal.stage !== "ENQUIRY" && (!localVal.stage || localVal.stage === "PENDING" || localVal.stage === "ENQUIRY")) {
+  base.stage = cloudVal.stage;
+} else if (cloudVal.stage && cloudVal.stage !== "ENQUIRY" && cloudUpdated >= localUpdated) {
+  base.stage = cloudVal.stage;
             }
 
             base.utrRef = base.utrRef || localVal.utrRef || cloudVal.utrRef || "";
