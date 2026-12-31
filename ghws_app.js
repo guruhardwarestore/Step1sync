@@ -870,7 +870,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       }
     };
 
-    window.sendCustomerQuotationToOwner = function () {
+    window.sendCustomerQuotationToOwner = async function () {
       if (cart.length === 0) {
         showToast("Please select at least 1 item first.", "⚠️");
         return;
@@ -942,7 +942,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
 
       const list = getEnquiriesList();
       list.unshift(newEnquiry);
-      saveEnquiriesList(list, enqId);
+      const savePromise = saveEnquiriesList(list, enqId);
 
       const totalItems = cart.length;
       const totalQty = cart.reduce((sum, it) => sum + (Number(it.qty) || 1), 0);
@@ -1005,8 +1005,17 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       window.renderCartView();
       window.switchBottomNav("estimates");
 
+      const savedOk = await Promise.race([
+        Promise.resolve(savePromise),
+        new Promise((resolve) => setTimeout(() => resolve("timeout"), 2500))
+      ]);
       launchDirectWhatsAppUrl(waUrl);
-      showToast(`Quotation ${enqId} saved & opening WhatsApp!`, "✅");
+      showToast(
+        savedOk === true
+          ? `Quotation ${enqId} saved to Cloud & opening WhatsApp!`
+          : `Quotation ${enqId} syncing — opening WhatsApp!`,
+        savedOk === true ? "✅" : "⏳"
+      );
     };
 
     function findDuplicateUtrRecord(utrRaw, excludeId = "") {
@@ -2283,9 +2292,14 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
     function renderCustomerEstimatesPage() {
       const wrap = document.getElementById("customerEstimatesListContainer");
       const myPhone = currentSession?.phone || "";
-      const allMine = getNormalizedEnquiriesForView().filter(e => isSamePhone10(e.customerPhone, myPhone));
-      const quotedMine = allMine.filter(e => e.stage !== "PENDING");
+      const allMine = getNormalizedEnquiriesForView()
+        .filter(e => isSamePhone10(e.customerPhone, myPhone))
+        .slice()
+        .sort((a, b) => (b._ts || 0) - (a._ts || 0));
       const pendingMine = allMine.filter(e => e.stage === "PENDING");
+      const activeQuotedMine = allMine.filter(e => e.stage !== "PENDING" && (e.stage === "ESTIMATE_SEND" || e.noteRefillAllowed));
+      const historyMine = allMine.filter(e => e.stage !== "PENDING" && e.stage !== "ESTIMATE_SEND" && !e.noteRefillAllowed);
+      const quotedMine = activeQuotedMine.concat(historyMine);
 
       if (allMine.length === 0) {
         wrap.innerHTML = `<div class="bg-white rounded-2xl border border-[#E7DDD0] p-8 text-center text-xs font-bold text-stone-400">No quotation requests or estimates yet. Add items to Cart and tap "Ask Quotation".</div>`;
@@ -2296,7 +2310,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         const cardKey = `cust_${req.id}`;
         const isExpanded = expandedCardIds.has(cardKey);
         return `
-          <div class="bg-white rounded-2xl border ${isExpanded ? "border-[#F59E0B] shadow-sm" : "border-[#E7DDD0]"} overflow-hidden transition">
+          <div class="bg-white rounded-2xl border-2 ${isExpanded ? "border-[#F59E0B] shadow-sm" : "border-amber-300"} overflow-hidden transition">
             <div
               onclick="window.toggleOrderCardExpand('${escapeAttr(cardKey)}')"
               class="p-3.5 flex items-center justify-between gap-2 cursor-pointer hover:bg-[#FAF6F0]/70 transition select-none"
@@ -2326,7 +2340,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         `;
       }).join("");
 
-      const quotedHtml = quotedMine.map(est => {
+      const buildQuotedCardHtml = (est) => {
         const cardKey = `cust_${est.id}`;
         const isExpanded = expandedCardIds.has(cardKey);
         const isConfirmed = est.stage === "CONFIRMED_PAID" || est.stage === "BILLED";
@@ -2421,10 +2435,12 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
             ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-sky-100 text-sky-900">💰 PAID • DELIVERY PENDING</span>`
             : isConfirmed
               ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800">⏳ VERIFYING PAYMENT</span>`
-              : `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900">🔔 QUOTED / PAY NOW</span>`;
+              : est.stage === "EXPIRED"
+                ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-red-100 text-red-800">⌛ EXPIRED</span>`
+                : `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900">🔔 QUOTED / PAY NOW</span>`;
 
         return `
-          <div class="bg-white rounded-2xl border-2 ${est.deliveryDone ? "border-emerald-700" : isConfirmed ? "border-emerald-500" : "border-[#F59E0B]"} shadow-sm overflow-hidden transition">
+          <div class="bg-white rounded-2xl border-2 ${est.deliveryDone ? "border-emerald-700" : isConfirmed ? "border-emerald-500" : est.stage === "EXPIRED" ? "border-red-300" : "border-[#F59E0B]"} shadow-sm overflow-hidden transition">
             <div
               onclick="window.toggleOrderCardExpand('${escapeAttr(cardKey)}')"
               class="p-3.5 flex items-center justify-between gap-2 cursor-pointer hover:bg-[#FAF6F0]/70 transition select-none"
@@ -2434,7 +2450,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
                   <span class="font-black text-xs text-[#241711]">${escapeHtml(est.id)}</span>
                   ${custStatusPill}
                 </div>
-                <span class="block text-[10px] text-stone-500 mt-0.5 truncate">${escapeHtml(est.estimateSentAt || est.createdAt)} • ${est.items.length} item${est.items.length > 1 ? "s" : ""} ${est.tenRupeeNoteNo ? "• Note: " + escapeHtml(est.tenRupeeNoteNo) : ""}</span>
+                <span class="block text-[10px] text-stone-500 mt-0.5 truncate">${escapeHtml(est.estimateSentAt || est.createdAt)} • ${(est.items || []).length} item${(est.items || []).length > 1 ? "s" : ""} ${est.tenRupeeNoteNo ? "• Note: " + escapeHtml(est.tenRupeeNoteNo) : ""}</span>
               </div>
               <div class="flex items-center gap-2 shrink-0">
                 <span class="text-sm font-black text-[#B45309]">₹${Number(est.grandTotal || 0).toLocaleString("en-IN")}</span>
@@ -2452,7 +2468,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
             ${isExpanded ? `
               <div class="px-4 pb-4 pt-2 border-t border-[#EFE7DC] space-y-3">
                 <div class="space-y-1 text-xs">
-                  ${est.items.map((it, i) => `
+                  ${(est.items || []).map((it, i) => `
                     <div class="flex justify-between gap-2 py-1 border-b border-stone-100">
                       <span class="text-stone-700">${i + 1}. ${escapeHtml(it.name)} (×${it.qty} @ ₹${Number(it.selectedRate || 0)})</span>
                       <strong class="text-[#1C1410] shrink-0">₹${((Number(it.selectedRate) || 0) * (Number(it.qty) || 1)).toLocaleString("en-IN")}</strong>
@@ -2664,9 +2680,35 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
             ` : ""}
           </div>
         `;
-      }).join("");
+      };
 
-      wrap.innerHTML = quotedHtml + pendingHtml;
+      const sections = [];
+      if (pendingMine.length > 0) {
+        sections.push(`
+          <div class="flex items-center justify-between px-1 pt-0.5">
+            <span class="text-[11px] font-black uppercase tracking-wider text-amber-900">⏳ AWAITING STORE QUOTE (${pendingMine.length}) — NEWEST FIRST</span>
+          </div>
+        `);
+        sections.push(pendingHtml);
+      }
+      if (activeQuotedMine.length > 0) {
+        sections.push(`
+          <div class="flex items-center justify-between px-1 ${sections.length > 0 ? "pt-3 border-t border-[#E7DDD0]" : "pt-0.5"}">
+            <span class="text-[11px] font-black uppercase tracking-wider text-[#B45309]">🔔 QUOTED / PAY NOW (${activeQuotedMine.length}) — NEWEST FIRST</span>
+          </div>
+        `);
+        sections.push(activeQuotedMine.map(buildQuotedCardHtml).join(""));
+      }
+      if (historyMine.length > 0) {
+        sections.push(`
+          <div class="flex items-center justify-between px-1 ${sections.length > 0 ? "pt-3 border-t border-[#E7DDD0]" : "pt-0.5"}">
+            <span class="text-[11px] font-black uppercase tracking-wider text-stone-500">✅ PAID, COMPLETED &amp; EXPIRED (${historyMine.length}) — NEWEST FIRST</span>
+          </div>
+        `);
+        sections.push(historyMine.map(buildQuotedCardHtml).join(""));
+      }
+
+      wrap.innerHTML = sections.join("");
 
       quotedMine.forEach(est => {
         if (!expandedCardIds.has(`cust_${est.id}`)) return;
