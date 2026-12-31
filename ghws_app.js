@@ -2844,7 +2844,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       }
 
       list[idx].stage = "CONFIRMED_PAID";
-      list[idx].bankAccountVerified = false;
+      list[idx].bankAccountVerified = Boolean(est.bankAccountVerified);
       list[idx].deliveryMethod = method;
       list[idx].receiverName = recvName;
       list[idx].receiverPhone = recvPhone;

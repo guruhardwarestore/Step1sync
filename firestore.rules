@@ -1,0 +1,515 @@
+rules_version = '2';
+
+// ===============================================================
+// Guru Hardware Store (ghws-app) — Cloud Firestore Security Rules
+// Prototype Rules — review, test, and harden before broad launch.
+// ===============================================================
+//
+// Two-Email RBAC / Authority Model:
+//   - guruhardwarestore@gmail.com : Primary App Owner (day-to-day
+//     shop operations: enquiries/quotes, customer verification,
+//     billing, and store configuration).
+//     NOTE: Once guruhardwarestore@gmail.com is created in Firebase
+//     Auth and its email is verified, you may optionally pin its
+//     Firebase Auth UID inside isAppOwner() as well.
+//   - rekeysaluja@gmail.com       : Elevated Second-Level Security
+//     Admin (known UID: AahNFPV7ueOyKUV4a8mdfwaPmnz2). Required for
+//     permanent deletes, security/audit collections, and fallback
+//     full admin access.
+//
+// Known Architecture Tradeoff (CRITICAL):
+//   Customers do NOT currently sign in with Firebase Auth
+//   (request.auth == null); they identify by 10-digit phone number
+//   in the browser. To keep the live app functioning right now,
+//   certain unauthenticated reads/writes are temporarily scoped and
+//   strictly validated below. Migrate customers to Firebase Anonymous
+//   Auth or Phone Auth (storing customerUid on documents) to close
+//   the remaining PII read exposures marked TODO(security).
+//
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: ghws_enquiries
+// Document ID: enqId (matches data.id, e.g. ENQ-...)
+// Fields:
+//   - id: string (required, immutable, equals enqId, 1..60 chars)
+//   - _ts: number (optional, >= 0, <= 9999999999999)
+//   - _updatedTs: number (optional, >= 0, <= 9999999999999)
+//   - createdAt: string (optional, <= 80 chars, immutable for customers)
+//   - estimateSentAt: string (optional, <= 80 chars)
+//   - estimateSentTs: number (optional, >= 0, <= 9999999999999)
+//   - customerSeenAt: string (optional, <= 80 chars)
+//   - customerName: string (required, 1..120 chars, immutable for customers)
+//   - customerPhone: string (required, ^[0-9]{10}$, immutable for customers)
+//   - note: string (optional, <= 2000 chars, immutable for customers)
+//   - stage: string (required, enum: PENDING, ESTIMATE_SEND, CONFIRMED_PAID, BILLED, EXPIRED)
+//   - items: list (required, <= 200 items, immutable for customers)
+//   - transportCharge: number (optional, >= 0, <= 10000000, immutable for customers)
+//   - grandTotal: number (optional, >= 0, <= 100000000, immutable for customers)
+//   - paidAmount: number (optional, >= 0, <= 100000000)
+//   - upiId: string (optional, <= 120 chars, immutable for customers)
+//   - upiUri: string (optional, <= 600 chars, immutable for customers)
+//   - bankAccountVerified: bool (optional, false on customer create, owner-only flip)
+//   - bankVerifiedAt: string (optional, <= 80 chars, owner-only)
+//   - deliveryMethod: string (optional, <= 120 chars)
+//   - deliveryAddress: string (optional, <= 1000 chars)
+//   - receiverName: string (optional, <= 120 chars)
+//   - receiverPhone: string (optional, <= 20 chars)
+//   - utrRef: string (optional, <= 60 chars)
+//   - paymentProofPhoto: string (optional, <= 350000 chars)
+//   - tenRupeeNoteNo: string (optional, <= 40 chars)
+//   - tenRupeeNotePhoto: string (optional, <= 350000 chars)
+//   - tenRupeeNoteLocked: bool (optional, cannot be unlocked by customer)
+//   - tenRupeeNoteVerified: bool (optional, false on customer create, owner-only)
+//   - noteRefillAllowed: bool (optional, customer can only set false)
+//   - noteRefillCount: number (optional, >= 0, <= 1000, owner-only)
+//   - noteAuditLog: list (optional, <= 100 items, owner-only)
+//   - ownerCollectedNotePhoto: string (optional, <= 350000 chars, owner-only)
+//   - handoverAt: string (optional, <= 80 chars, owner-only)
+//   - handoverReceiver: string (optional, <= 200 chars, owner-only)
+//   - dispatchTransportName: string (optional, <= 150 chars, owner-only)
+//   - dispatchLrNo: string (optional, <= 100 chars, owner-only)
+//   - dispatchDateTime: string (optional, <= 80 chars, owner-only)
+//   - dispatchReceiptPhoto: string (optional, <= 350000 chars, owner-only)
+//   - deliveryDone: bool (optional, false on customer create, owner-only)
+//   - deliveryDoneAt: string (optional, <= 80 chars, owner-only)
+//   - deliveryDoneMessage: string (optional, <= 1000 chars, owner-only)
+//   - loadedToBill: bool (optional, false on customer create, owner-only)
+//
+// Collection: ghws_customers
+// Document ID: phone (10-digit mobile string, ^[0-9]{10}$)
+// Fields:
+//   - phone: string (required, immutable, equals doc ID, ^[0-9]{10}$)
+//   - name: string (optional for owner manual block; required 1..120 chars for customer create)
+//   - firstLogin: string (optional, <= 80 chars)
+//   - lastLogin: string (optional, <= 80 chars)
+//   - loginCount: number (optional, 1..1000000)
+//   - blocked: bool (optional, false on customer create, owner-only change)
+//   - verified: bool (optional, false on customer create, owner-only change)
+//   - deviceId: string (optional, <= 60 chars)
+//
+// Collection: ghws_bills
+// Document ID: billId (matches data.id, e.g. BILL-...)
+// Fields:
+//   - id: string (required, immutable, equals billId, 1..60 chars)
+//   - _ts: number (optional, >= 0, <= 9999999999999)
+//   - date: string (optional, <= 40 chars)
+//   - party: string (required, 1..120 chars)
+//   - phone: string (optional, empty or ^[0-9]{10}$)
+//   - utr: string (optional, <= 60 chars)
+//   - noteNo: string (optional, <= 40 chars)
+//   - deliveryMethod: string (optional, <= 120 chars)
+//   - handoverAt: string (optional, <= 80 chars)
+//   - receiver: string (optional, <= 200 chars)
+//   - linkedEnquiryId: string (optional, <= 60 chars)
+//   - items: list (required, <= 200 items)
+//   - subtotal: number (required, >= 0, <= 100000000)
+//   - transportCharge: number (optional, >= 0, <= 10000000)
+//   - discount: number (optional, >= 0, <= 100000000)
+//   - total: number (required, >= 0, <= 100000000)
+//   - paid: number (required, >= 0, <= 100000000)
+//
+// Document: ghws_meta/config
+// Fields (NO secrets / NO ownerPin allowed):
+//   - sheetId: string (optional, <= 200 chars)
+//   - sheetTab: string (optional, <= 100 chars)
+//   - isDriveFileLink: bool (optional)
+//   - driveXlsxUrl: string (optional, empty or http(s) URL, <= 1000 chars)
+//   - driveXlsxFileId: string (optional, <= 200 chars)
+//   - driveLinkLocked: bool (optional)
+//   - upiId: string (optional, <= 120 chars)
+//   - ownerMobile: string (optional, <= 20 chars)
+//
+// Collections: ghws_security/{docId}, ghws_audit/{docId}
+// Reserved strictly for second-level security admin (rekeysaluja@gmail.com).
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Authentication & Authority Helpers
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Second-level Security Admin: destructive deletes, security/audit docs,
+    // and full fallback administrative access.
+    function isSecurityAdmin() {
+      return isAuthenticated() && (
+        request.auth.uid == 'AahNFPV7ueOyKUV4a8mdfwaPmnz2' ||
+        (request.auth.token.get('email_verified', false) == true &&
+         request.auth.token.get('email', '') == 'rekeysaluja@gmail.com')
+      );
+    }
+
+    // Primary App Owner: day-to-day shop operations.
+    // Note: Once guruhardwarestore@gmail.com is created in Firebase Auth and
+    // verified, you can optionally also pin its UID here alongside email check.
+    function isAppOwner() {
+      return isSecurityAdmin() || (
+        isAuthenticated() &&
+        request.auth.token.get('email_verified', false) == true &&
+        request.auth.token.get('email', '') == 'guruhardwarestore@gmail.com'
+      );
+    }
+
+    // ===============================================================
+    // Generic Validation Helpers
+    // ===============================================================
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function isValidPhone10(val) {
+      return val is string && val.matches('^[0-9]{10}$');
+    }
+
+    function isValidStringRange(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) ||
+        (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isValidOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidOptionalList(data, field, maxSize) {
+      return !(field in data) ||
+        (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    function isValidOptionalUrl(data, field, maxLen) {
+      return !(field in data) ||
+        (data[field] is string &&
+         data[field].size() <= maxLen &&
+         (data[field] == '' ||
+          data[field].matches('^https://.*') ||
+          data[field].matches('^http://.*')));
+    }
+
+    // ===============================================================
+    // Domain Validators (called on BOTH create and update)
+    // ===============================================================
+
+    function isValidEnquiryStage(stage) {
+      return stage in [
+        'PENDING',
+        'ESTIMATE_SEND',
+        'CONFIRMED_PAID',
+        'BILLED',
+        'EXPIRED'
+      ];
+    }
+
+    function isValidEnquiry(data, enqId) {
+      let allowedKeys = [
+        'id', '_ts', '_updatedTs', 'createdAt',
+        'estimateSentAt', 'estimateSentTs', 'customerSeenAt',
+        'customerName', 'customerPhone', 'note', 'stage', 'items',
+        'transportCharge', 'grandTotal', 'paidAmount', 'upiId', 'upiUri',
+        'bankAccountVerified', 'bankVerifiedAt',
+        'deliveryMethod', 'deliveryAddress', 'receiverName', 'receiverPhone',
+        'utrRef', 'paymentProofPhoto',
+        'tenRupeeNoteNo', 'tenRupeeNotePhoto', 'tenRupeeNoteLocked',
+        'tenRupeeNoteVerified', 'noteRefillAllowed', 'noteRefillCount',
+        'noteAuditLog', 'ownerCollectedNotePhoto',
+        'handoverAt', 'handoverReceiver',
+        'dispatchTransportName', 'dispatchLrNo', 'dispatchDateTime',
+        'dispatchReceiptPhoto',
+        'deliveryDone', 'deliveryDoneAt', 'deliveryDoneMessage',
+        'loadedToBill'
+      ];
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, ['id', 'customerName', 'customerPhone', 'stage', 'items']) &&
+        data.id is string && data.id == enqId && isValidStringRange(data.id, 1, 60) &&
+        isValidStringRange(data.customerName, 1, 120) &&
+        isValidPhone10(data.customerPhone) &&
+        isValidEnquiryStage(data.stage) &&
+        data.items is list && data.items.size() <= 200 &&
+        (data.items.size() == 0 || data.items[0] is map) &&
+        isValidOptionalNumber(data, '_ts', 0, 9999999999999) &&
+        isValidOptionalNumber(data, '_updatedTs', 0, 9999999999999) &&
+        isValidOptionalString(data, 'createdAt', 80) &&
+        isValidOptionalString(data, 'estimateSentAt', 80) &&
+        isValidOptionalNumber(data, 'estimateSentTs', 0, 9999999999999) &&
+        isValidOptionalString(data, 'customerSeenAt', 80) &&
+        isValidOptionalString(data, 'note', 2000) &&
+        isValidOptionalNumber(data, 'transportCharge', 0, 10000000) &&
+        isValidOptionalNumber(data, 'grandTotal', 0, 100000000) &&
+        isValidOptionalNumber(data, 'paidAmount', 0, 100000000) &&
+        isValidOptionalString(data, 'upiId', 120) &&
+        isValidOptionalString(data, 'upiUri', 600) &&
+        isValidOptionalBool(data, 'bankAccountVerified') &&
+        isValidOptionalString(data, 'bankVerifiedAt', 80) &&
+        isValidOptionalString(data, 'deliveryMethod', 120) &&
+        isValidOptionalString(data, 'deliveryAddress', 1000) &&
+        isValidOptionalString(data, 'receiverName', 120) &&
+        isValidOptionalString(data, 'receiverPhone', 20) &&
+        isValidOptionalString(data, 'utrRef', 60) &&
+        isValidOptionalString(data, 'paymentProofPhoto', 350000) &&
+        isValidOptionalString(data, 'tenRupeeNoteNo', 40) &&
+        isValidOptionalString(data, 'tenRupeeNotePhoto', 350000) &&
+        isValidOptionalBool(data, 'tenRupeeNoteLocked') &&
+        isValidOptionalBool(data, 'tenRupeeNoteVerified') &&
+        isValidOptionalBool(data, 'noteRefillAllowed') &&
+        isValidOptionalNumber(data, 'noteRefillCount', 0, 1000) &&
+        isValidOptionalList(data, 'noteAuditLog', 100) &&
+        isValidOptionalString(data, 'ownerCollectedNotePhoto', 350000) &&
+        isValidOptionalString(data, 'handoverAt', 80) &&
+        isValidOptionalString(data, 'handoverReceiver', 200) &&
+        isValidOptionalString(data, 'dispatchTransportName', 150) &&
+        isValidOptionalString(data, 'dispatchLrNo', 100) &&
+        isValidOptionalString(data, 'dispatchDateTime', 80) &&
+        isValidOptionalString(data, 'dispatchReceiptPhoto', 350000) &&
+        isValidOptionalBool(data, 'deliveryDone') &&
+        isValidOptionalString(data, 'deliveryDoneAt', 80) &&
+        isValidOptionalString(data, 'deliveryDoneMessage', 1000) &&
+        isValidOptionalBool(data, 'loadedToBill');
+    }
+
+    function isValidCustomerEnquiryCreate(data, enqId) {
+      return isValidEnquiry(data, enqId) &&
+        data.stage == 'PENDING' &&
+        data.items.size() >= 1 &&
+        data.bankAccountVerified == false &&
+        data.tenRupeeNoteVerified == false &&
+        data.deliveryDone == false &&
+        data.get('loadedToBill', false) == false &&
+        data.get('noteRefillAllowed', false) == false &&
+        data.get('tenRupeeNoteLocked', false) == false &&
+        data.get('paidAmount', 0) == 0 &&
+        data.get('grandTotal', 0) == 0 &&
+        data.get('transportCharge', 0) == 0 &&
+        data.get('noteRefillCount', 0) == 0 &&
+        data.get('bankVerifiedAt', '') == '' &&
+        data.get('deliveryDoneAt', '') == '' &&
+        data.get('deliveryDoneMessage', '') == '' &&
+        data.get('ownerCollectedNotePhoto', '') == '' &&
+        data.get('dispatchReceiptPhoto', '') == '' &&
+        data.get('dispatchLrNo', '') == '' &&
+        data.get('dispatchTransportName', '') == '' &&
+        data.get('utrRef', '') == '' &&
+        data.get('paymentProofPhoto', '') == '' &&
+        data.get('tenRupeeNoteNo', '') == '' &&
+        data.get('tenRupeeNotePhoto', '') == '' &&
+        data.get('noteAuditLog', []).size() == 0;
+    }
+
+    function isValidCustomerStageTransition() {
+      let prev = resource.data.stage;
+      let next = request.resource.data.stage;
+      return next == prev ||
+        (prev == 'ESTIMATE_SEND' && next == 'CONFIRMED_PAID') ||
+        ((prev == 'ESTIMATE_SEND' || prev == 'EXPIRED') && next == 'PENDING');
+    }
+
+    function isValidCustomerEnquiryUpdate(enqId) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let allowedCustomerKeys = [
+        'stage', 'deliveryMethod', 'receiverName', 'receiverPhone',
+        'deliveryAddress', 'utrRef', 'paymentProofPhoto',
+        'tenRupeeNoteNo', 'tenRupeeNotePhoto', 'tenRupeeNoteLocked',
+        'noteRefillAllowed', 'paidAmount',
+        '_ts', '_updatedTs', 'estimateSentTs', 'estimateSentAt',
+        'customerSeenAt'
+      ];
+      let noteIsLocked = resource.data.get('tenRupeeNoteLocked', false) == true &&
+        resource.data.get('noteRefillAllowed', false) == false;
+      let noteFieldsUnchanged = !changed.hasAny([
+        'tenRupeeNoteNo', 'tenRupeeNotePhoto', 'tenRupeeNoteLocked'
+      ]);
+      let isFinalized = resource.data.stage == 'BILLED' ||
+        resource.data.get('deliveryDone', false) == true;
+
+      return isValidEnquiry(request.resource.data, enqId) &&
+        request.resource.data.id == resource.data.id &&
+        changed.hasOnly(allowedCustomerKeys) &&
+        (!isFinalized || changed.hasOnly(['customerSeenAt'])) &&
+        isValidCustomerStageTransition() &&
+        (!changed.hasAny(['noteRefillAllowed']) ||
+          request.resource.data.get('noteRefillAllowed', false) == false) &&
+        (!noteIsLocked || noteFieldsUnchanged) &&
+        (!changed.hasAny(['paidAmount']) ||
+          (request.resource.data.get('paidAmount', -1) >= 0 &&
+           request.resource.data.get('paidAmount', -1) <= resource.data.get('grandTotal', 0))) &&
+        (!changed.hasAny(['stage']) ||
+          request.resource.data.stage != 'PENDING' ||
+          (request.resource.data.get('estimateSentTs', 0) == 0 &&
+           request.resource.data.get('estimateSentAt', '') == ''));
+    }
+
+    function isValidCustomer(data, phone) {
+      let allowedKeys = [
+        'phone', 'name', 'firstLogin', 'lastLogin',
+        'loginCount', 'blocked', 'verified', 'deviceId'
+      ];
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, ['phone']) &&
+        isValidPhone10(phone) &&
+        data.phone == phone &&
+        isValidOptionalString(data, 'name', 120) &&
+        isValidOptionalString(data, 'firstLogin', 80) &&
+        isValidOptionalString(data, 'lastLogin', 80) &&
+        isValidOptionalNumber(data, 'loginCount', 1, 1000000) &&
+        isValidOptionalBool(data, 'blocked') &&
+        isValidOptionalBool(data, 'verified') &&
+        isValidOptionalString(data, 'deviceId', 60);
+    }
+
+    function isValidBill(data, billId) {
+      let allowedKeys = [
+        'id', '_ts', 'date', 'party', 'phone', 'utr', 'noteNo',
+        'deliveryMethod', 'handoverAt', 'receiver', 'linkedEnquiryId',
+        'items', 'subtotal', 'transportCharge', 'discount', 'total', 'paid'
+      ];
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, ['id', 'party', 'items', 'subtotal', 'total', 'paid']) &&
+        data.id is string && data.id == billId && isValidStringRange(data.id, 1, 60) &&
+        isValidOptionalNumber(data, '_ts', 0, 9999999999999) &&
+        isValidOptionalString(data, 'date', 40) &&
+        isValidStringRange(data.party, 1, 120) &&
+        (!('phone' in data) || data.phone == '' || isValidPhone10(data.phone)) &&
+        isValidOptionalString(data, 'utr', 60) &&
+        isValidOptionalString(data, 'noteNo', 40) &&
+        isValidOptionalString(data, 'deliveryMethod', 120) &&
+        isValidOptionalString(data, 'handoverAt', 80) &&
+        isValidOptionalString(data, 'receiver', 200) &&
+        isValidOptionalString(data, 'linkedEnquiryId', 60) &&
+        data.items is list && data.items.size() <= 200 &&
+        (data.items.size() == 0 || data.items[0] is map) &&
+        data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 100000000 &&
+        isValidOptionalNumber(data, 'transportCharge', 0, 10000000) &&
+        isValidOptionalNumber(data, 'discount', 0, 100000000) &&
+        data.total is number && data.total >= 0 && data.total <= 100000000 &&
+        data.paid is number && data.paid >= 0 && data.paid <= 100000000;
+    }
+
+    function isValidConfig(data) {
+      let allowedKeys = [
+        'sheetId', 'sheetTab', 'isDriveFileLink', 'driveXlsxUrl',
+        'driveXlsxFileId', 'driveLinkLocked', 'upiId', 'ownerMobile'
+      ];
+      return !('ownerPin' in data.keys()) &&
+        hasOnlyAllowedFields(data, allowedKeys) &&
+        isValidOptionalString(data, 'sheetId', 200) &&
+        isValidOptionalString(data, 'sheetTab', 100) &&
+        isValidOptionalBool(data, 'isDriveFileLink') &&
+        isValidOptionalUrl(data, 'driveXlsxUrl', 1000) &&
+        isValidOptionalString(data, 'driveXlsxFileId', 200) &&
+        isValidOptionalBool(data, 'driveLinkLocked') &&
+        isValidOptionalString(data, 'upiId', 120) &&
+        isValidOptionalString(data, 'ownerMobile', 20);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Enquiries / Quotations / Payment Proof & Physical OTP
+    match /ghws_enquiries/{enqId} {
+      // TODO(security): HIGH PII RISK — Currently readable so the unauthenticated
+      // customer app's db.collection("ghws_enquiries").onSnapshot(...) listener
+      // continues working immediately. All customer phones, addresses, UTRs,
+      // payment screenshots, and ₹10 note photos are publicly readable until
+      // customers migrate to Firebase Anonymous/Phone Auth.
+      // Fix once migrated: store customerUid on each enquiry, query with
+      // where('customerUid', '==', request.auth.uid), and restrict read to:
+      //   allow read: if isAppOwner() || (isAuthenticated() && resource.data.customerUid == request.auth.uid);
+      allow read: if true;
+
+      allow create: if (isAppOwner() && isValidEnquiry(request.resource.data, enqId)) ||
+        isValidCustomerEnquiryCreate(request.resource.data, enqId);
+
+      allow update: if (isAppOwner() &&
+          isValidEnquiry(request.resource.data, enqId) &&
+          request.resource.data.id == resource.data.id) ||
+        isValidCustomerEnquiryUpdate(enqId);
+
+      // Permanent deletion restricted to second-level Security Admin only.
+      allow delete: if isSecurityAdmin();
+    }
+
+    // 2. Customer Registry (blocked / verified status & login metadata)
+    match /ghws_customers/{phone} {
+      // Prevent bulk enumeration / listing of all customer phone numbers & names.
+      allow list: if isAppOwner();
+
+      // TODO(security): Unauthenticated single-doc get allows checking whether a
+      // specific 10-digit phone exists and is verified/blocked. Lock this down to
+      // isAppOwner() || (isAuthenticated() && resource.data.customerUid == request.auth.uid)
+      // once customers sign in with Firebase Auth.
+      allow get: if isAppOwner() || isValidPhone10(phone);
+
+      allow create: if (isAppOwner() && isValidCustomer(request.resource.data, phone)) ||
+        (isValidCustomer(request.resource.data, phone) &&
+         'name' in request.resource.data &&
+         request.resource.data.name.size() >= 1 &&
+         request.resource.data.blocked == false &&
+         request.resource.data.verified == false);
+
+      // Customers may only update login/profile metadata — never blocked, verified,
+      // phone, or firstLogin. Note: diff().affectedKeys() ignores unchanged fields,
+      // so returning verified customers sending the same verified:true still pass.
+      allow update: if (isAppOwner() &&
+          isValidCustomer(request.resource.data, phone) &&
+          request.resource.data.phone == resource.data.phone) ||
+        (isValidCustomer(request.resource.data, phone) &&
+         request.resource.data.phone == resource.data.phone &&
+         request.resource.data.diff(resource.data).affectedKeys()
+           .hasOnly(['name', 'lastLogin', 'loginCount', 'deviceId']));
+
+      // Permanent deletion restricted to second-level Security Admin only.
+      allow delete: if isSecurityAdmin();
+    }
+
+    // 3. Finalized Bills (private financial records — owner/admin only)
+    match /ghws_bills/{billId} {
+      allow read: if isAppOwner();
+      allow create: if isAppOwner() && isValidBill(request.resource.data, billId);
+      allow update: if isAppOwner() &&
+        isValidBill(request.resource.data, billId) &&
+        request.resource.data.id == resource.data.id;
+      allow delete: if isSecurityAdmin();
+    }
+
+    // 4. Public Store Configuration (must NEVER contain ownerPin or secrets)
+    match /ghws_meta/config {
+      allow read: if true;
+      allow create, update: if isAppOwner() && isValidConfig(request.resource.data);
+      allow delete: if isSecurityAdmin();
+    }
+
+    // 5. Security & Audit Collections (reserved for second-level Security Admin)
+    match /ghws_security/{docId} {
+      allow read, write: if isSecurityAdmin();
+    }
+
+    match /ghws_audit/{docId} {
+      allow read, write: if isSecurityAdmin();
+    }
+
+    // 6. Default Deny Everything Else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

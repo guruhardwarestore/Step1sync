@@ -149,11 +149,44 @@ window.backToMobileInput = function () {
   if (pwEl) pwEl.value = "";
 };
 
-const OWNER_AUTH_EMAIL = "rekeysaluja@gmail.com";
+const APP_OWNER_EMAIL = "guruhardwarestore@gmail.com";
+const SECURITY_ADMIN_EMAIL = "rekeysaluja@gmail.com";
+const SECURITY_ADMIN_UID = "AahNFPV7ueOyKUV4a8mdfwaPmnz2";
+const AUTHORIZED_OWNER_EMAILS = [APP_OWNER_EMAIL, SECURITY_ADMIN_EMAIL];
+
+function isAuthorizedOwnerEmail(email) {
+  const clean = String(email || "").trim().toLowerCase();
+  return AUTHORIZED_OWNER_EMAILS.includes(clean);
+}
+
+function isAuthorizedOwnerFirebaseUser(user) {
+  if (!user) return false;
+  if (user.uid === SECURITY_ADMIN_UID) return true;
+  return Boolean(user.emailVerified && isAuthorizedOwnerEmail(user.email));
+}
+
+function getOwnerFirebaseRole(user) {
+  if (!user) return "";
+  const email = String(user.email || "").trim().toLowerCase();
+  if (user.uid === SECURITY_ADMIN_UID || (user.emailVerified && email === SECURITY_ADMIN_EMAIL)) {
+    return "security_admin";
+  }
+  if (user.emailVerified && email === APP_OWNER_EMAIL) {
+    return "app_owner";
+  }
+  return "";
+}
 
 async function ensureOwnerFirebaseAuth(email, password) {
   if (typeof firebase === "undefined" || !firebase.auth) {
     return { ok: false, reason: "Firebase Auth SDK not loaded." };
+  }
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  if (!isAuthorizedOwnerEmail(cleanEmail)) {
+    return {
+      ok: false,
+      reason: `Unauthorized email. Use ${APP_OWNER_EMAIL} (App Owner) or ${SECURITY_ADMIN_EMAIL} (Security Admin).`,
+    };
   }
   if (!firebase.apps || !firebase.apps.length) {
     const cfg =
@@ -168,12 +201,22 @@ async function ensureOwnerFirebaseAuth(email, password) {
     }
   }
   const auth = firebase.auth();
-  if (auth.currentUser && auth.currentUser.email === email) {
+  if (
+    auth.currentUser &&
+    String(auth.currentUser.email || "").trim().toLowerCase() === cleanEmail &&
+    isAuthorizedOwnerFirebaseUser(auth.currentUser)
+  ) {
     return { ok: true, user: auth.currentUser };
   }
   try {
     await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
-    const cred = await auth.signInWithEmailAndPassword(email, password);
+    const cred = await auth.signInWithEmailAndPassword(cleanEmail, password);
+    if (!isAuthorizedOwnerFirebaseUser(cred.user)) {
+      return {
+        ok: false,
+        reason: `Please verify ${cleanEmail} from the Firebase verification email inbox before unlocking Owner mode.`,
+      };
+    }
     return { ok: true, user: cred.user };
   } catch (err) {
     return {
@@ -212,16 +255,17 @@ window.verifyOwnerPassword = async function (ev) {
 
   try {
     const auth = typeof firebase !== "undefined" && firebase.auth ? firebase.auth() : null;
-    if (!auth || !auth.currentUser || auth.currentUser.email !== OWNER_AUTH_EMAIL) {
+    let activeUser = auth && isAuthorizedOwnerFirebaseUser(auth.currentUser) ? auth.currentUser : null;
+    if (!activeUser) {
       if (authFields) authFields.classList.remove("hidden");
       if (emailEl && !emailEl.value.trim()) {
-        emailEl.value = OWNER_AUTH_EMAIL;
+        emailEl.value = APP_OWNER_EMAIL;
       }
-      const email = String(emailEl ? emailEl.value : "").trim();
+      const email = String(emailEl ? emailEl.value : "").trim().toLowerCase();
       const password = String(pwEl ? pwEl.value : "");
       if (!email || !password) {
         if (pinErr) {
-          pinErr.textContent = "PIN verified. Enter your Firebase Email & Password above to unlock Owner mode.";
+          pinErr.textContent = `PIN verified. Sign in with ${APP_OWNER_EMAIL} (or ${SECURITY_ADMIN_EMAIL} for Security Admin) to unlock Owner mode.`;
           pinErr.classList.remove("hidden");
         }
         if (pwEl) pwEl.focus();
@@ -245,6 +289,7 @@ window.verifyOwnerPassword = async function (ev) {
         if (pwEl) pwEl.value = "";
         return false;
       }
+      activeUser = res.user;
       if (pwEl) pwEl.value = "";
     }
 
@@ -255,11 +300,17 @@ window.verifyOwnerPassword = async function (ev) {
       (cfg && cfg.ownerMobile) ||
       (typeof OWNER_MOBILE_NUMBER !== "undefined" ? OWNER_MOBILE_NUMBER : "") ||
       "";
+    const ownerRole = getOwnerFirebaseRole(activeUser);
 
     enterAppSession({
       role: "owner",
+      authRole: ownerRole,
+      authEmail: (activeUser && activeUser.email) || "",
       phone: ownerPhone,
-      name: "Guru Hardware Store (Owner)",
+      name:
+        ownerRole === "security_admin"
+          ? "Guru Hardware Store (Security Admin)"
+          : "Guru Hardware Store (Owner)",
     });
   } catch (err) {
     if (pinErr) {

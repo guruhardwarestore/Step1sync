@@ -337,6 +337,15 @@ const GhwsFirebaseSync = (function () {
   let statusLabel = "☁️ Connecting...";
   let unsubscribers = [];
   const pendingResendQueue = [];
+  const SECURITY_ADMIN_UID = "AahNFPV7ueOyKUV4a8mdfwaPmnz2";
+  const AUTHORIZED_OWNER_EMAILS = ["guruhardwarestore@gmail.com", "rekeysaluja@gmail.com"];
+
+  function isAuthorizedOwnerUser(user) {
+    if (!user) return false;
+    if (user.uid === SECURITY_ADMIN_UID) return true;
+    const email = String(user.email || "").trim().toLowerCase();
+    return Boolean(user.emailVerified && AUTHORIZED_OWNER_EMAILS.includes(email));
+  }
 
   function updateStatusUi(label, connected) {
     statusLabel = label;
@@ -436,10 +445,12 @@ const GhwsFirebaseSync = (function () {
       if (firebase.auth) {
         firebase.auth().setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
         firebase.auth().onAuthStateChanged((user) => {
-          if (user && user.uid === "AahNFPV7ueOyKUV4a8mdfwaPmnz2") {
+          if (isAuthorizedOwnerUser(user)) {
             updateStatusUi("☁️ Cloud Live", true);
             startLiveListeners();
             flushPendingEnquiryQueue();
+          } else if (user && ["guruhardwarestore@gmail.com", "rekeysaluja@gmail.com"].includes(String(user.email || "").trim().toLowerCase())) {
+            updateStatusUi("☁️ Verify Email", false);
           } else if (document.body.classList.contains("owner-mode")) {
             updateStatusUi("☁️ Auth Required", false);
           }
@@ -588,7 +599,7 @@ const GhwsFirebaseSync = (function () {
     if (!enqObj || !enqObj.id) return Promise.resolve(false);
     if (typeof firebase !== "undefined" && firebase.auth) {
       const user = firebase.auth().currentUser;
-      if (document.body.classList.contains("owner-mode") && (!user || user.uid !== "AahNFPV7ueOyKUV4a8mdfwaPmnz2")) {
+      if (document.body.classList.contains("owner-mode") && !isAuthorizedOwnerUser(user)) {
         queuePendingEnquiry(enqObj);
         updateStatusUi("☁️ Auth Syncing...", false);
         if (typeof showToast === "function") {
