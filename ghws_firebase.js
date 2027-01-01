@@ -337,6 +337,7 @@ const GhwsFirebaseSync = (function () {
   let statusLabel = "☁️ Connecting...";
   let unsubscribers = [];
   const pendingResendQueue = [];
+  let lastWritePermissionError = false;
   const SECURITY_ADMIN_UID = "AahNFPV7ueOyKUV4a8mdfwaPmnz2";
   const AUTHORIZED_OWNER_EMAILS = ["guruhardwarestore@gmail.com", "rekeysaluja@gmail.com"];
 
@@ -345,6 +346,23 @@ const GhwsFirebaseSync = (function () {
     if (user.uid === SECURITY_ADMIN_UID) return true;
     const email = String(user.email || "").trim().toLowerCase();
     return Boolean(user.emailVerified && AUTHORIZED_OWNER_EMAILS.includes(email));
+  }
+
+  function updateReadStatusUi(isFromServer) {
+    if (lastWritePermissionError) return;
+    if (document.body.classList.contains("owner-mode") && typeof firebase !== "undefined" && firebase.auth) {
+      const user = firebase.auth().currentUser;
+      if (!isAuthorizedOwnerUser(user)) {
+        const email = String((user && user.email) || "").trim().toLowerCase();
+        if (user && AUTHORIZED_OWNER_EMAILS.includes(email) && !user.emailVerified) {
+          updateStatusUi("☁️ Verify Email", false);
+        } else {
+          updateStatusUi("☁️ Auth Required", false);
+        }
+        return;
+      }
+    }
+    updateStatusUi(isFromServer ? "☁️ Cloud Live" : "☁️ Syncing...", isFromServer);
   }
 
   function updateStatusUi(label, connected) {
@@ -446,11 +464,23 @@ const GhwsFirebaseSync = (function () {
         firebase.auth().setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
         firebase.auth().onAuthStateChanged((user) => {
           if (isAuthorizedOwnerUser(user)) {
+            lastWritePermissionError = false;
             updateStatusUi("☁️ Cloud Live", true);
             startLiveListeners();
             flushPendingEnquiryQueue();
-          } else if (user && ["guruhardwarestore@gmail.com", "rekeysaluja@gmail.com"].includes(String(user.email || "").trim().toLowerCase())) {
+          } else if (user && AUTHORIZED_OWNER_EMAILS.includes(String(user.email || "").trim().toLowerCase())) {
             updateStatusUi("☁️ Verify Email", false);
+            if (typeof user.reload === "function") {
+              user.reload().then(() => {
+                if (isAuthorizedOwnerUser(user) && typeof user.getIdToken === "function") {
+                  return user.getIdToken(true).then(() => {
+                    lastWritePermissionError = false;
+                    updateStatusUi("☁️ Cloud Live", true);
+                    flushPendingEnquiryQueue();
+                  });
+                }
+              }).catch(() => {});
+            }
           } else if (document.body.classList.contains("owner-mode")) {
             updateStatusUi("☁️ Auth Required", false);
           }
@@ -475,7 +505,7 @@ const GhwsFirebaseSync = (function () {
     const unsubEnq = db.collection("ghws_enquiries").onSnapshot(
       (snap) => {
         const isFromServer = !snap.metadata || !snap.metadata.fromCache;
-        updateStatusUi(isFromServer ? "☁️ Cloud Live" : "☁️ Syncing...", isFromServer);
+        updateReadStatusUi(isFromServer);
 
         const cloudList = [];
         snap.forEach(doc => {
@@ -611,7 +641,7 @@ const GhwsFirebaseSync = (function () {
     return pushEnquiry(enqObj);
   }
 
-  function pushEnquiry(enqObj) {
+  function pushEnquiry(enqObj, isRetry = false) {
     if (!db || !enqObj || !enqObj.id) {
       console.error("[GHWS] pushEnquiry skipped: db or id missing", { hasDb: !!db, enqObj });
       return Promise.resolve(false);
@@ -636,14 +666,45 @@ const GhwsFirebaseSync = (function () {
     return db.collection("ghws_enquiries").doc(enqObj.id).set(payload, { merge: true })
       .then(() => {
         console.log("[GHWS] Enquiry saved to Firestore:", enqObj.id);
+        lastWritePermissionError = false;
         updateStatusUi("☁️ Cloud Live", true);
         return true;
       })
-      .catch((err) => {
-        console.error("[GHWS] pushEnquiry failed:", enqObj.id, err && err.code, err && err.message);
-        updateStatusUi("☁️ Write Failed: " + ((err && err.code) || "error"), false);
+      .catch(async (err) => {
+        const code = (err && err.code) || "";
+        console.error("[GHWS] pushEnquiry failed:", enqObj.id, code, err && err.message);
+
+        // If a stale ID token caused permission-denied (e.g. just after email verification),
+        // refresh the token once and retry immediately.
+        if (!isRetry && code === "permission-denied" && typeof firebase !== "undefined" && firebase.auth) {
+          const user = firebase.auth().currentUser;
+          if (user) {
+            try {
+              if (typeof user.reload === "function") await user.reload();
+              if (typeof user.getIdToken === "function") await user.getIdToken(true);
+              return await pushEnquiry(enqObj, true);
+            } catch (refreshErr) {
+              console.warn("[GHWS] Token refresh retry failed:", refreshErr);
+            }
+          }
+        }
+
+        if (code === "permission-denied") {
+          lastWritePermissionError = true;
+          const curUser = (typeof firebase !== "undefined" && firebase.auth) ? firebase.auth().currentUser : null;
+          const detail = curUser
+            ? `${curUser.email || curUser.uid} (verified=${Boolean(curUser.emailVerified)})`
+            : "no Firebase login";
+          updateStatusUi("☁️ Permission Denied", false);
+          if (typeof showToast === "function") {
+            showToast(`Cloud save denied (${detail}). Tap Change Number & re-login.`, "⚠️");
+          }
+          return false;
+        }
+
+        updateStatusUi("☁️ Write Failed: " + (code || "error"), false);
         if (typeof showToast === "function") {
-          showToast("Cloud save failed: " + ((err && err.code) || (err && err.message) || "Check rules"), "⚠️");
+          showToast("Cloud save failed: " + (code || (err && err.message) || "Check rules"), "⚠️");
         }
 
         const fallbackPayload = Object.assign({}, payload);
@@ -654,7 +715,11 @@ const GhwsFirebaseSync = (function () {
         });
 
         return db.collection("ghws_enquiries").doc(enqObj.id).set(fallbackPayload, { merge: true })
-          .then(() => true)
+          .then(() => {
+            lastWritePermissionError = false;
+            updateStatusUi("☁️ Cloud Live", true);
+            return true;
+          })
           .catch((err2) => {
             console.error("[GHWS] pushEnquiry fallback failed:", enqObj.id, err2 && err2.code, err2 && err2.message);
             return false;
@@ -735,7 +800,7 @@ const GhwsFirebaseSync = (function () {
         if (activeBottomNav === "enquiries") renderEnquiriesPage();
         if (activeBottomNav === "estimates") renderCustomerEstimatesPage();
       }
-      updateStatusUi("☁️ Cloud Live", true);
+      updateReadStatusUi(true);
     }).catch(() => {});
   }
 

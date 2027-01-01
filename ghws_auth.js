@@ -203,20 +203,40 @@ async function ensureOwnerFirebaseAuth(email, password) {
   const auth = firebase.auth();
   if (
     auth.currentUser &&
-    String(auth.currentUser.email || "").trim().toLowerCase() === cleanEmail &&
-    isAuthorizedOwnerFirebaseUser(auth.currentUser)
+    String(auth.currentUser.email || "").trim().toLowerCase() === cleanEmail
   ) {
-    return { ok: true, user: auth.currentUser };
+    try {
+      if (typeof auth.currentUser.reload === "function") await auth.currentUser.reload();
+      if (isAuthorizedOwnerFirebaseUser(auth.currentUser)) {
+        if (typeof auth.currentUser.getIdToken === "function") await auth.currentUser.getIdToken(true);
+        return { ok: true, user: auth.currentUser };
+      }
+    } catch (e) {}
   }
   try {
     await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
     const cred = await auth.signInWithEmailAndPassword(cleanEmail, password);
+    try {
+      if (typeof cred.user.reload === "function") await cred.user.reload();
+    } catch (e) {}
     if (!isAuthorizedOwnerFirebaseUser(cred.user)) {
+      let sentNote = "";
+      try {
+        if (typeof cred.user.sendEmailVerification === "function") {
+          await cred.user.sendEmailVerification();
+          sentNote = " A verification email has been sent — check Inbox & Spam, click the link, then tap Unlock again.";
+        }
+      } catch (mailErr) {
+        sentNote = " Check Inbox & Spam for the Firebase verification email (or use Security Admin email to unlock now).";
+      }
       return {
         ok: false,
-        reason: `Please verify ${cleanEmail} from the Firebase verification email inbox before unlocking Owner mode.`,
+        reason: `Please verify ${cleanEmail} before unlocking Owner mode.${sentNote}`,
       };
     }
+    try {
+      if (typeof cred.user.getIdToken === "function") await cred.user.getIdToken(true);
+    } catch (e) {}
     return { ok: true, user: cred.user };
   } catch (err) {
     return {
@@ -370,6 +390,12 @@ window.logoutSession = function () {
   try {
     localStorage.removeItem(KEYS.SESSION);
   } catch (e) {}
+  if (typeof firebase !== "undefined" && firebase.auth) {
+    try {
+      const p = firebase.auth().signOut();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    } catch (e) {}
+  }
   cart = [];
   expandedCardIds.clear();
   window.closeSettingsModal();

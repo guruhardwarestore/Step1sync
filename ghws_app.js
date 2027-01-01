@@ -2114,7 +2114,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         "",
         "",
         "🌐 Online Store & App :",
-        "https://guruhardwarestore.github.io/ghws/",
+        "https://guruhardwarestore.github.io/Step1sync/",
         "",
         "",
         "📌 Freight Term : Transporting / freight expenses are borne by the customer.",
@@ -2168,6 +2168,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       const p = pendingModalPayload;
       const list = getEnquiriesList();
       const idx = list.findIndex(e => e.id === p.enqId);
+      const prevSnapshot = idx >= 0 ? Object.assign({}, list[idx]) : null;
       const nowStr = formatEstimateDateTime(new Date());
 
       const sentEpoch = Date.now();
@@ -2218,15 +2219,30 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       }
       const savePromise = saveEnquiriesList(list, p.enqId);
       renderEnquiriesPage();
-      window.closeEstimateQrModal();
-      pendingModalPayload = null;
-      resetOwnerBillAndCartForm(true);
 
       // Give Firestore a brief window to persist ESTIMATE_SEND before Android switches to WhatsApp.
       const savedOk = await Promise.race([
         Promise.resolve(savePromise),
-        new Promise((resolve) => setTimeout(() => resolve("timeout"), 2500))
+        new Promise((resolve) => setTimeout(() => resolve("timeout"), 3000))
       ]);
+
+      if (savedOk === false) {
+        if (prevSnapshot && idx >= 0) {
+          list[idx] = prevSnapshot;
+        } else if (idx < 0) {
+          const addedIdx = list.findIndex(e => e.id === p.enqId);
+          if (addedIdx >= 0) list.splice(addedIdx, 1);
+        }
+        if (typeof persistEnquiriesCache === "function") persistEnquiriesCache(list);
+        updateEnquiryBadges();
+        renderEnquiriesPage();
+        showToast("Estimate NOT sent — Cloud save failed. Please verify Owner login & retry.", "🚫");
+        return;
+      }
+
+      window.closeEstimateQrModal();
+      pendingModalPayload = null;
+      resetOwnerBillAndCartForm(true);
 
       const waUrl = /^\d{10}$/.test(p.customerPhone)
         ? `https://wa.me/91${p.customerPhone}?text=${encodeURIComponent(p.waText)}`
