@@ -29,7 +29,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-  <link rel="stylesheet" href="./styles.css?v=20270101a" />
+  <link rel="stylesheet" href="./styles.css?v=20270101b" />
   
 
 </head>
@@ -969,6 +969,17 @@
           <pre id="qrEstimateMessageBox" class="whitespace-pre-wrap break-words font-sans text-xs text-[#1C1410] max-h-40 overflow-y-auto leading-relaxed"></pre>
         </div>
 
+        <div id="qrModalCloudErrorBox" class="hidden bg-red-50 border-2 border-red-400 text-red-900 rounded-2xl p-3 text-xs font-bold space-y-2">
+          <p id="qrModalCloudErrorText"></p>
+          <button
+            type="button"
+            onclick="window.closeEstimateQrModal(); window.logoutSession();"
+            class="w-full py-2 px-3 rounded-xl bg-red-700 hover:bg-red-800 text-white font-black text-xs cursor-pointer"
+          >
+            🔐 Re-login Owner (Fix Cloud Auth)
+          </button>
+        </div>
+
         <button
           type="button"
           onclick="window.confirmAndLaunchEstimateWhatsApp()"
@@ -1544,16 +1555,16 @@
 
     </script>
 
-<script src="./ghws_utils.js?v=20270101a"></script>
+<script src="./ghws_utils.js?v=20270101b"></script>
 
-<script src="./ghws_firebase.js?v=20270101a"></script>
+<script src="./ghws_firebase.js?v=20270101b"></script>
 
-<script src="./ghws_auth.js?v=20270101a"></script>  
+<script src="./ghws_auth.js?v=20270101b"></script>  
 
         
-<script src="./ghws_sync.js?v=20270101a"></script>
+<script src="./ghws_sync.js?v=20270101b"></script>
   
- <script src="./ghws_app.js?v=20270101a"></script>
+ <script src="./ghws_app.js?v=20270101b"></script>
   
 
   

@@ -338,6 +338,7 @@ const GhwsFirebaseSync = (function () {
   let unsubscribers = [];
   const pendingResendQueue = [];
   let lastWritePermissionError = false;
+  let lastWriteError = "";
   const SECURITY_ADMIN_UID = "AahNFPV7ueOyKUV4a8mdfwaPmnz2";
   const AUTHORIZED_OWNER_EMAILS = ["guruhardwarestore@gmail.com", "rekeysaluja@gmail.com"];
 
@@ -630,10 +631,14 @@ const GhwsFirebaseSync = (function () {
     if (typeof firebase !== "undefined" && firebase.auth) {
       const user = firebase.auth().currentUser;
       if (document.body.classList.contains("owner-mode") && !isAuthorizedOwnerUser(user)) {
+        const reason = !user
+          ? "No Firebase Owner login active on this device. Tap 'Re-login Owner' below and sign in with PIN + Email/Password."
+          : `Signed in as ${user.email || user.uid} (emailVerified=${Boolean(user.emailVerified)}). Verify this email or sign in with rekeysaluja@gmail.com.`;
+        lastWriteError = reason;
         queuePendingEnquiry(enqObj);
-        updateStatusUi("☁️ Auth Syncing...", false);
+        updateStatusUi(!user ? "☁️ Auth Required" : "☁️ Verify Email", false);
         if (typeof showToast === "function") {
-          showToast("Owner login syncing… quote queued and will send automatically.", "⏳");
+          showToast(reason, "⏳");
         }
         return Promise.resolve(false);
       }
@@ -643,6 +648,7 @@ const GhwsFirebaseSync = (function () {
 
   function pushEnquiry(enqObj, isRetry = false) {
     if (!db || !enqObj || !enqObj.id) {
+      lastWriteError = "Database not ready or Enquiry ID missing.";
       console.error("[GHWS] pushEnquiry skipped: db or id missing", { hasDb: !!db, enqObj });
       return Promise.resolve(false);
     }
@@ -667,6 +673,7 @@ const GhwsFirebaseSync = (function () {
       .then(() => {
         console.log("[GHWS] Enquiry saved to Firestore:", enqObj.id);
         lastWritePermissionError = false;
+        lastWriteError = "";
         updateStatusUi("☁️ Cloud Live", true);
         return true;
       })
@@ -695,16 +702,18 @@ const GhwsFirebaseSync = (function () {
           const detail = curUser
             ? `${curUser.email || curUser.uid} (verified=${Boolean(curUser.emailVerified)})`
             : "no Firebase login";
+          lastWriteError = `Firestore permission-denied for ${detail}. Tap 'Re-login Owner' below and verify email if needed.`;
           updateStatusUi("☁️ Permission Denied", false);
           if (typeof showToast === "function") {
-            showToast(`Cloud save denied (${detail}). Tap Change Number & re-login.`, "⚠️");
+            showToast(`Cloud save denied (${detail}).`, "⚠️");
           }
           return false;
         }
 
+        lastWriteError = `Cloud save error: ${code || (err && err.message) || "unknown error"}`;
         updateStatusUi("☁️ Write Failed: " + (code || "error"), false);
         if (typeof showToast === "function") {
-          showToast("Cloud save failed: " + (code || (err && err.message) || "Check rules"), "⚠️");
+          showToast(lastWriteError, "⚠️");
         }
 
         const fallbackPayload = Object.assign({}, payload);
@@ -815,6 +824,7 @@ const GhwsFirebaseSync = (function () {
     pushConfig,
     syncAllLocalToCloud,
     refreshEnquiriesFromServer,
+    getLastError: () => lastWriteError,
     getStatus: () => ({ isConnected, statusLabel })
   };
 })();

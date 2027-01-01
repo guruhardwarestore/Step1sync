@@ -2143,12 +2143,16 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
 
       document.getElementById("qrDisplayAmount").textContent = `₹${Number(grandTotal || 0).toLocaleString("en-IN")}`;
       document.getElementById("qrEstimateMessageBox").textContent = pendingModalPayload.waText;
+      const errBoxOpen = document.getElementById("qrModalCloudErrorBox");
+      if (errBoxOpen) errBoxOpen.classList.add("hidden");
       const canvas = document.getElementById("ownerModalQrCanvas");
       PureQrGenerator.renderToCanvas(canvas, upiUri, 240);
       document.getElementById("estimateQrModal").classList.remove("hidden");
     }
 
     window.closeEstimateQrModal = function () {
+      const errBoxClose = document.getElementById("qrModalCloudErrorBox");
+      if (errBoxClose) errBoxClose.classList.add("hidden");
       document.getElementById("estimateQrModal").classList.add("hidden");
     };
 
@@ -2236,7 +2240,16 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         if (typeof persistEnquiriesCache === "function") persistEnquiriesCache(list);
         updateEnquiryBadges();
         renderEnquiriesPage();
-        showToast("Estimate NOT sent — Cloud save failed. Please verify Owner login & retry.", "🚫");
+        const reason = (typeof GhwsFirebaseSync !== "undefined" && typeof GhwsFirebaseSync.getLastError === "function" && GhwsFirebaseSync.getLastError())
+          || "Cloud save failed. Please verify Owner login & retry.";
+        const errBox = document.getElementById("qrModalCloudErrorBox");
+        const errText = document.getElementById("qrModalCloudErrorText");
+        if (errText) errText.textContent = "🚫 " + reason;
+        if (errBox) {
+          errBox.classList.remove("hidden");
+          errBox.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+        showToast(reason, "🚫");
         return;
       }
 
