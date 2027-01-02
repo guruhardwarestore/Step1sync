@@ -1554,6 +1554,85 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       return false;
     };
 
+    window.saveBillAndCloseEnquiry = function (enqId) {
+      const list = getEnquiriesList();
+      const idx = list.findIndex(e => e.id === enqId);
+      if (idx < 0) return false;
+      const enq = list[idx];
+
+      if (!enq.bankAccountVerified || !enq.tenRupeeNoteVerified) {
+        showToast("Verify both Step 1 (Bank A/C) and Step 2 (Handover/Dispatch) first!", "🔒");
+        window.openOwnerConfirmPaidModal(enqId);
+        return false;
+      }
+
+      const bills = getSavedBillsList();
+      const existingBill = bills.find(b => b && b.linkedEnquiryId === enq.id);
+      let savedBill = existingBill || null;
+
+      if (!existingBill) {
+        const items = (enq.items || []).map(it => {
+          const rate = Number(it.selectedRate ?? it.rh ?? 0);
+          const qty = Number(it.qty) || 1;
+          return { name: it.name, qty, unit: it.unit || "Pc", rate, amount: rate * qty };
+        });
+        const subtotal = items.reduce((s, it) => s + it.amount, 0);
+        const transportCharge = Number(enq.transportCharge || 0);
+        const netTotal = Math.max(0, subtotal + transportCharge);
+        const paid = Number(enq.paidAmount || netTotal);
+        const handoverAt = enq.handoverAt || enq.deliveryDoneAt || formatEstimateDateTime(new Date());
+
+        savedBill = {
+          id: generateUniqueGhwsId("BILL"),
+          _ts: Date.now(),
+          date: new Date().toLocaleDateString("en-IN"),
+          party: enq.customerName || "Customer",
+          phone: normalizePhone10(enq.customerPhone),
+          utr: enq.utrRef || "",
+          noteNo: enq.tenRupeeNoteNo || "",
+          deliveryMethod: enq.deliveryMethod || DELIVERY_METHODS.PICKUP,
+          handoverAt,
+          receiver: enq.handoverReceiver || enq.receiverName || enq.deliveryAddress || "",
+          linkedEnquiryId: enq.id,
+          items,
+          subtotal,
+          transportCharge,
+          discount: 0,
+          total: netTotal,
+          paid
+        };
+        bills.unshift(savedBill);
+        writeJson(KEYS.BILLS, bills);
+        if (typeof GhwsFirebaseSync !== "undefined" && typeof GhwsFirebaseSync.pushBill === "function") {
+          GhwsFirebaseSync.pushBill(savedBill);
+        }
+      }
+
+      list[idx].stage = "BILLED";
+      list[idx].loadedToBill = true;
+      list[idx].bankAccountVerified = true;
+      list[idx].tenRupeeNoteVerified = true;
+      list[idx].deliveryDone = true;
+      list[idx].deliveryDoneAt = list[idx].deliveryDoneAt || list[idx].handoverAt || formatEstimateDateTime(new Date());
+      saveEnquiriesList(list, enqId);
+
+      if (activeBillMeta && activeBillMeta.linkedEnquiryId === enqId) {
+        resetOwnerBillAndCartForm(true);
+      }
+
+      updateEnquiryBadges();
+      renderEnquiriesPage();
+      window.switchBottomNav("cart");
+      if (typeof renderSavedBillsHistory === "function") renderSavedBillsHistory();
+      showToast(
+        existingBill
+          ? `Order ${enq.id} closed (linked to ${existingBill.id})!`
+          : `Saved ${savedBill.id} & moved ${enq.id} to Billed & Closed!`,
+        "✅"
+      );
+      return true;
+    };
+
     window.loadConfirmedEnquiryToBill = function (enqId) {
       const list = getEnquiriesList();
       const idx = list.findIndex(e => e.id === enqId);
@@ -1664,7 +1743,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         "*PAYMENT RECEIVED* ✅",
         GHWS_DIV_DARK,
         `Order : ${enq.id}`,
-        `Paid  : *₹${paidFormatted}* (Verified in A/C)`,
+        `Paid  : *₹ ${paidFormatted}* (Verified in A/C)`,
         `Name  : ${enq.customerName || "Customer"} ${phoneDisplay}`
       ];
       if (utrDisplay) lines.push(`UTR   : ${utrDisplay}`);
@@ -1681,7 +1760,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         lines.push(
           "*DELIVERY OTP*",
           "",
-          "Hand over this exact ₹10 note at",
+          "Hand over this exact ₹ 10 note at",
           "pickup / local delivery:",
           "",
           `👉 *${noteDisplay}*`
@@ -1829,14 +1908,14 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         "",
         ...items.flatMap((it, i) => [
           `${i + 1}. ${it.name}`,
-          `   ${it.qty} × ₹${it.rate.toLocaleString("en-IN")} = ₹${it.amount.toLocaleString("en-IN")}`,
+          `   ${it.qty} × ₹ ${it.rate.toLocaleString("en-IN")} = ₹ ${it.amount.toLocaleString("en-IN")}`,
           ""
         ]),
-        transportCharge > 0 ? `Transport : ₹${transportCharge.toLocaleString("en-IN")}` : "",
-        discount > 0 ? `Discount  : -₹${discount.toLocaleString("en-IN")}` : "",
+        transportCharge > 0 ? `Transport : ₹ ${transportCharge.toLocaleString("en-IN")}` : "",
+        discount > 0 ? `Discount  : -₹ ${discount.toLocaleString("en-IN")}` : "",
         GHWS_DIV_DARK,
-        `*NET TOTAL : ₹${netTotal.toLocaleString("en-IN")}*`,
-        `Paid : ₹${paid.toLocaleString("en-IN")} | Due : ₹${due.toLocaleString("en-IN")}`,
+        `*NET TOTAL : ₹ ${netTotal.toLocaleString("en-IN")}*`,
+        `Paid : ₹ ${paid.toLocaleString("en-IN")} | Due : ₹ ${due.toLocaleString("en-IN")}`,
         GHWS_DIV_LIGHT,
         "Freight borne by customer.",
         "",
@@ -2000,8 +2079,8 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         b.noteNo ? `Note OTP : ${b.noteNo}` : "",
         b.receiver ? `Handover : ${b.receiver}${b.handoverAt ? " (" + b.handoverAt + ")" : ""}` : "",
         GHWS_DIV_LIGHT,
-        `*TOTAL : ₹${Number(b.total || 0).toLocaleString("en-IN")}*`,
-        `Paid : ₹${Number(b.paid || 0).toLocaleString("en-IN")} | Due : ₹${Number(due || 0).toLocaleString("en-IN")}`,
+        `*TOTAL : ₹ ${Number(b.total || 0).toLocaleString("en-IN")}*`,
+        `Paid : ₹ ${Number(b.paid || 0).toLocaleString("en-IN")} | Due : ₹ ${Number(due || 0).toLocaleString("en-IN")}`,
         "Freight borne by customer.",
         "",
         ...buildStoreCompactLinksLines(),
@@ -2036,9 +2115,9 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         `Date  : ${new Date().toLocaleDateString("en-IN")}`,
         `Bills : ${bills.length}`,
         GHWS_DIV_LIGHT,
-        `Total Sales : *₹${grandTotal.toLocaleString("en-IN")}*`,
-        `Total Paid  : ₹${grandPaid.toLocaleString("en-IN")}`,
-        `Total Due   : ₹${Math.max(0, grandTotal - grandPaid).toLocaleString("en-IN")}`,
+        `Total Sales : *₹ ${grandTotal.toLocaleString("en-IN")}*`,
+        `Total Paid  : ₹ ${grandPaid.toLocaleString("en-IN")}`,
+        `Total Due   : ₹ ${Math.max(0, grandTotal - grandPaid).toLocaleString("en-IN")}`,
         GHWS_DIV_DARK
       ].join("\n");
       await WhatsAppPdfShare.sharePdfOrTextOnWhatsApp({
@@ -2056,7 +2135,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
     function isOwnerActionRequiredTask(enq) {
       if (!enq) return false;
       if (enq.stage === "PENDING") return true;
-      if (enq.stage === "CONFIRMED_PAID" && !enq.deliveryDone) return true;
+      if (enq.stage === "CONFIRMED_PAID") return true;
       return false;
     }
 
@@ -2095,14 +2174,14 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       const list = getNormalizedEnquiriesForView();
       const actionNeededCount = list.filter(isOwnerActionRequiredTask).length;
       const sentCount = list.filter(e => e.stage === "ESTIMATE_SEND").length;
-      const verifiedHandedOverCount = list.filter(e => e.stage === "CONFIRMED_PAID" && (e.bankAccountVerified || e.deliveryDone)).length;
+      const paidPendingDeliveryCount = list.filter(e => e.stage === "CONFIRMED_PAID" && e.bankAccountVerified && !e.deliveryDone).length;
       const billedCount = list.filter(e => e.stage === "BILLED").length;
       const expiredCount = list.filter(e => e.stage === "EXPIRED").length;
 
       document.getElementById("enqCountAll").textContent = list.length;
       document.getElementById("enqCountPending").textContent = actionNeededCount;
       document.getElementById("enqCountSent").textContent = sentCount;
-      document.getElementById("enqCountPaid").textContent = verifiedHandedOverCount;
+      document.getElementById("enqCountPaid").textContent = paidPendingDeliveryCount;
       const billedEl = document.getElementById("enqCountBilled");
       if (billedEl) billedEl.textContent = billedCount;
       const expEl = document.getElementById("enqCountExpired");
@@ -2365,19 +2444,38 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         : "";
 
       const primaryActionRowHtml = isBankVerified
-        ? `
-          <div class="grid grid-cols-1 gap-2 pt-1">
-            <button
-              type="button"
-              onclick="window.openOwnerConfirmPaidModal('${escapeAttr(enq.id)}')"
-              class="py-2.5 px-3 rounded-xl ${isBothVerified ? "bg-emerald-700 hover:bg-emerald-800 text-white" : "bg-sky-700 hover:bg-sky-800 text-white"} font-black text-xs cursor-pointer"
-            >
-              ${isBothVerified
-                ? (enq.stage === "BILLED" ? "🧾 Verified & Billed — View Details / Re-Load" : "✅ Both Verified — Complete Handover / Load to Bill")
-                : "💵 Step 2: Verify Handover / Dispatch & Load to Bill"}
-            </button>
-          </div>
-        `
+        ? (isBothVerified && enq.stage !== "BILLED"
+          ? `
+            <div class="grid grid-cols-1 gap-2 pt-1">
+              <button
+                type="button"
+                onclick="window.saveBillAndCloseEnquiry('${escapeAttr(enq.id)}')"
+                class="py-2.5 px-3 rounded-xl bg-[#241711] hover:bg-[#2E1D15] text-[#FBBF24] border-2 border-[#F59E0B] font-black text-xs cursor-pointer"
+              >
+                🧾 Save Bill &amp; Close Order
+              </button>
+              <button
+                type="button"
+                onclick="window.openOwnerConfirmPaidModal('${escapeAttr(enq.id)}')"
+                class="py-2 px-3 rounded-xl bg-white hover:bg-stone-50 border border-[#D6C7B5] text-[#241711] font-extrabold text-[11px] cursor-pointer"
+              >
+                🔍 View Verification Details
+              </button>
+            </div>
+          `
+          : `
+            <div class="grid grid-cols-1 gap-2 pt-1">
+              <button
+                type="button"
+                onclick="window.openOwnerConfirmPaidModal('${escapeAttr(enq.id)}')"
+                class="py-2.5 px-3 rounded-xl ${isBothVerified ? "bg-indigo-700 hover:bg-indigo-800 text-white" : "bg-sky-700 hover:bg-sky-800 text-white"} font-black text-xs cursor-pointer"
+              >
+                ${isBothVerified
+                  ? "🧾 Billed & Closed — View Details"
+                  : "💵 Step 2: Verify Handover / Dispatch & Close"}
+              </button>
+            </div>
+          `)
         : `
           <div class="grid grid-cols-2 gap-2 pt-1">
             <button
@@ -2591,7 +2689,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       const list = enquiryStageFilter === "PENDING"
         ? all.filter(isOwnerActionRequiredTask)
         : enquiryStageFilter === "CONFIRMED_PAID"
-          ? all.filter(e => e.stage === "CONFIRMED_PAID" && (e.bankAccountVerified || e.deliveryDone))
+          ? all.filter(e => e.stage === "CONFIRMED_PAID" && e.bankAccountVerified && !e.deliveryDone)
           : enquiryStageFilter === "BILLED"
             ? all.filter(e => e.stage === "BILLED")
             : enquiryStageFilter === "EXPIRED"
@@ -2700,7 +2798,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         const lineAmt = qtyVal * rateVal;
         return [
           `${idx + 1}. ${it.name}`,
-          `   ${qtyVal} × ₹${rateVal.toLocaleString("en-IN")} = ₹${lineAmt.toLocaleString("en-IN")}`,
+          `   ${qtyVal} × ₹ ${rateVal.toLocaleString("en-IN")} = ₹ ${lineAmt.toLocaleString("en-IN")}`,
           ""
         ];
       });
@@ -2711,7 +2809,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         GHWS_DIV_DARK,
         `Ref   : ${enqId}`,
         `Valid : 48 Hours`,
-        `Total : *₹${Number(grandTotal || 0).toLocaleString("en-IN")}*`,
+        `Total : *₹ ${Number(grandTotal || 0).toLocaleString("en-IN")}*`,
         `To    : ${customerName} ${phoneDisplay}`,
         "",
         "Open App → *ESTIMATES* tab:",
@@ -2721,7 +2819,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         "*ITEM DETAILS*",
         "",
         ...itemBlocks,
-        Number(transportCharge || 0) > 0 ? `Transport : ₹${Number(transportCharge).toLocaleString("en-IN")}` : "",
+        Number(transportCharge || 0) > 0 ? `Transport : ₹ ${Number(transportCharge).toLocaleString("en-IN")}` : "",
         `Total Items : ${totalItems} | Total Qty : ${totalQty}`,
         "Freight   : Borne by customer",
         "",
@@ -2731,7 +2829,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         "1. Pay ONLY via the estimate QR.",
         "   Upload UTR + payment screenshot.",
         "",
-        "2. Add a ₹10 note serial no. & photo",
+        "2. Add a ₹ 10 note serial no. & photo",
         "   as your delivery OTP.",
         "",
         GHWS_DIV_DARK,
@@ -3848,11 +3946,11 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         if (isStep1Ok && isStep2Ok) {
           btnFinalLoad.disabled = false;
           btnFinalLoad.className = "w-full py-3 rounded-2xl bg-[#241711] hover:bg-[#2E1D15] text-[#FBBF24] border-2 border-[#F59E0B] font-black text-xs sm:text-sm shadow-lg transition cursor-pointer flex flex-col items-center justify-center leading-tight";
-          btnFinalLoad.innerHTML = `<span>✓ Confirm &amp; Load to Bill 🧾</span><span class="text-[10px] font-semibold text-amber-200 mt-0.5">Both Verified • Load into Bill Builder</span>`;
+          btnFinalLoad.innerHTML = `<span>✅ Save Bill &amp; Close Order 🧾</span><span class="text-[10px] font-semibold text-amber-200 mt-0.5">Auto-saves BILL &amp; moves to Billed &amp; Closed</span>`;
         } else {
           btnFinalLoad.disabled = true;
           btnFinalLoad.className = "w-full py-3 rounded-2xl bg-stone-300 text-stone-500 font-black text-xs sm:text-sm shadow transition cursor-not-allowed flex flex-col items-center justify-center leading-tight";
-          btnFinalLoad.innerHTML = `<span>🔒 Complete Step 1 &amp; Step 2 Above First</span><span class="text-[10px] font-semibold opacity-90 mt-0.5">Cannot Load to Bill until Payment &amp; Handover/Dispatch are verified</span>`;
+          btnFinalLoad.innerHTML = `<span>🔒 Complete Step 1 &amp; Step 2 Above First</span><span class="text-[10px] font-semibold opacity-90 mt-0.5">Verify Payment &amp; Handover/Dispatch to auto-save Bill &amp; close order</span>`;
         }
       }
     };
@@ -4017,7 +4115,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       if (!saved) return;
 
       window.closeOwnerConfirmPaidModal();
-      window.loadConfirmedEnquiryToBill(enqId);
+      window.saveBillAndCloseEnquiry(enqId);
     };
 
     window.openOwnerConfirmPaidModal = function (enqId) {

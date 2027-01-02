@@ -12,15 +12,15 @@
   <meta property="og:url" content="https://guruhardwarestore.github.io/Step1sync/" />
   <meta property="og:title" content="Guru Hardware Store — Digital Catalogue &amp; Order App" />
   <meta property="og:description" content="कैटलॉग देखें, कोटेशन मंगाएं, डिलीवरी ट्रैक करें।" />
-  <meta property="og:image" content="https://guruhardwarestore.github.io/Step1sync/logo_round.jpg?v=1" />
-  <meta property="og:image:secure_url" content="https://guruhardwarestore.github.io/Step1sync/logo_round.jpg?v=1" />
+  <meta property="og:image" content="https://guruhardwarestore.github.io/Step1sync/logo_round.jpg?v=2" />
+  <meta property="og:image:secure_url" content="https://guruhardwarestore.github.io/Step1sync/logo_round.jpg?v=2" />
   <meta property="og:image:type" content="image/jpeg" />
-  <meta property="og:image:width" content="720" />
-  <meta property="og:image:height" content="720" />
+  <meta property="og:image:width" content="256" />
+  <meta property="og:image:height" content="256" />
   <meta name="twitter:card" content="summary" />
   <meta name="twitter:title" content="Guru Hardware Store — Digital Catalogue &amp; Order App" />
   <meta name="twitter:description" content="कैटलॉग देखें, कोटेशन मंगाएं, डिलीवरी ट्रैक करें।" />
-  <meta name="twitter:image" content="https://guruhardwarestore.github.io/Step1sync/logo_round.jpg?v=1" />
+  <meta name="twitter:image" content="https://guruhardwarestore.github.io/Step1sync/logo_round.jpg?v=2" />
   <!-- Client-side OCR Engine for Strict Estimate-QR Payment Screenshot Verification -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
@@ -29,7 +29,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-  <link rel="stylesheet" href="./styles.css?v=20270102e" />
+  <link rel="stylesheet" href="./styles.css?v=20270102f" />
   
 
 </head>
@@ -538,7 +538,7 @@
                 <strong>Action Needed</strong> (Pay / Re-Fill) stay on top (Newest → Oldest); <strong>Awaiting Quote / Completed</strong> move below • <strong>+91 <span id="custEstHeaderPhone"></span></strong>.
               </p>
             </div>
-            <span class="text-[10px] font-black bg-[#FAF6F0] border border-[#E7DDD0] text-stone-600 px-2 py-0.5 rounded-lg shrink-0">Tap card: E / C • v2e</span>
+            <span class="text-[10px] font-black bg-[#FAF6F0] border border-[#E7DDD0] text-stone-600 px-2 py-0.5 rounded-lg shrink-0">Tap card: E / C • v2f</span>
           </div>
 
           <div class="relative">
@@ -629,10 +629,10 @@
               Quoted / Sent (<span id="enqCountSent">0</span>)
             </button>
             <button id="enqTabPaid" type="button" onclick="window.setEnquiryStageFilter('CONFIRMED_PAID')" class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-[#FAF6F0] text-[#241711] border border-[#E7DDD0] shrink-0 cursor-pointer">
-              Verified / Handed Over (<span id="enqCountPaid">0</span>)
+              Paid • Pending Delivery (<span id="enqCountPaid">0</span>)
             </button>
             <button id="enqTabBilled" type="button" onclick="window.setEnquiryStageFilter('BILLED')" class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-[#FAF6F0] text-[#241711] border border-[#E7DDD0] shrink-0 cursor-pointer">
-              Billed (<span id="enqCountBilled">0</span>)
+              Billed &amp; Closed (<span id="enqCountBilled">0</span>)
             </button>
             <button id="enqTabExpired" type="button" onclick="window.setEnquiryStageFilter('EXPIRED')" class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-[#FAF6F0] text-[#241711] border border-[#E7DDD0] shrink-0 cursor-pointer">
               Expired (<span id="enqCountExpired">0</span>)
@@ -1359,7 +1359,7 @@
           class="w-full py-3 rounded-2xl bg-stone-300 text-stone-500 font-black text-xs sm:text-sm shadow transition cursor-not-allowed flex flex-col items-center justify-center leading-tight"
         >
           <span>🔒 Complete Step 1 &amp; Step 2 Above First</span>
-          <span class="text-[10px] font-semibold opacity-90 mt-0.5">Cannot Load to Bill until Payment &amp; Handover/Dispatch are verified</span>
+          <span class="text-[10px] font-semibold opacity-90 mt-0.5">Verify Payment &amp; Handover/Dispatch to auto-save Bill &amp; close order</span>
         </button>
       </div>
     </div>
@@ -1608,16 +1608,16 @@
 
     </script>
 
-<script src="./ghws_utils.js?v=20270102e"></script>
+<script src="./ghws_utils.js?v=20270102f"></script>
 
-<script src="./ghws_firebase.js?v=20270102e"></script>
+<script src="./ghws_firebase.js?v=20270102f"></script>
 
-<script src="./ghws_auth.js?v=20270102e"></script>  
+<script src="./ghws_auth.js?v=20270102f"></script>  
 
         
-<script src="./ghws_sync.js?v=20270102e"></script>
+<script src="./ghws_sync.js?v=20270102f"></script>
   
- <script src="./ghws_app.js?v=20270102e"></script>
+ <script src="./ghws_app.js?v=20270102f"></script>
   
 
   
