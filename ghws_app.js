@@ -1935,12 +1935,33 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       }
     }
 
+    let customerEstimateStageFilter = "ALL";
+
+    function isCustomerActionNeeded(e) {
+      return Boolean(e && (e.stage === "ESTIMATE_SEND" || e.noteRefillAllowed));
+    }
+
     function updateCustomerEstimateBadges() {
       if (!currentSession || currentSession.role !== "customer") return;
       const myPhone = currentSession.phone;
-      const myEstimates = getNormalizedEnquiriesForView().filter(e => isSamePhone10(e.customerPhone, myPhone) && e.stage !== "PENDING"
-);
-      const actionNeededCount = myEstimates.filter(e => e.stage === "ESTIMATE_SEND" || e.noteRefillAllowed).length;
+      const allMine = getNormalizedEnquiriesForView().filter(e => isSamePhone10(e.customerPhone, myPhone));
+      const actionNeededCount = allMine.filter(isCustomerActionNeeded).length;
+      const pendingCount = allMine.filter(e => e.stage === "PENDING").length;
+      const paidCount = allMine.filter(e => e.stage === "CONFIRMED_PAID").length;
+      const billedCount = allMine.filter(e => e.stage === "BILLED").length;
+      const expiredCount = allMine.filter(e => e.stage === "EXPIRED").length;
+
+      const setText = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = val;
+      };
+      setText("custEstCountAll", allMine.length);
+      setText("custEstCountAction", actionNeededCount);
+      setText("custEstCountPending", pendingCount);
+      setText("custEstCountPaid", paidCount);
+      setText("custEstCountBilled", billedCount);
+      setText("custEstCountExpired", expiredCount);
+      setText("custEstHeaderPendingPill", `${actionNeededCount} Action Needed`);
 
       const navBadge = document.getElementById("bottomCustEstBadge");
       const alertBanner = document.getElementById("customerEstimateAlertBanner");
@@ -1952,6 +1973,34 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         alertBanner.classList.toggle("hidden", actionNeededCount === 0);
       }
     }
+
+    window.setCustomerEstimateStageFilter = function (stage) {
+      customerEstimateStageFilter = stage;
+      const map = {
+        ALL: "custEstTabAll",
+        ACTION: "custEstTabAction",
+        PENDING: "custEstTabPending",
+        CONFIRMED_PAID: "custEstTabPaid",
+        BILLED: "custEstTabBilled",
+        EXPIRED: "custEstTabExpired"
+      };
+      Object.keys(map).forEach((st) => {
+        const btn = document.getElementById(map[st]);
+        if (btn) {
+          btn.className = st === stage
+            ? "px-3 py-1.5 rounded-xl text-xs font-extrabold bg-[#241711] text-[#FBBF24] shrink-0 cursor-pointer"
+            : "px-3 py-1.5 rounded-xl text-xs font-extrabold bg-[#FAF6F0] text-[#241711] border border-[#E7DDD0] shrink-0 cursor-pointer";
+        }
+      });
+      renderCustomerEstimatesPage(false);
+    };
+
+    window.onCustomerEstimateSearchChange = function () {
+      const inp = document.getElementById("custEstimatesSearchInput");
+      const clr = document.getElementById("btnClearCustEstSearch");
+      if (clr && inp) clr.classList.toggle("hidden", !inp.value.trim());
+      renderCustomerEstimatesPage(false);
+    };
 
     window.setEnquiryStageFilter = function (stage) {
       enquiryStageFilter = stage;
@@ -2693,11 +2742,13 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       loadCustomerPaymentTextDraftsOnce();
       const wrap = document.getElementById("customerEstimatesListContainer");
       const myPhone = currentSession?.phone || "";
-      const allMine = getNormalizedEnquiriesForView()
+      const q = (document.getElementById("custEstimatesSearchInput")?.value || "").trim().toLowerCase();
+      const allMineUnfiltered = getNormalizedEnquiriesForView()
         .filter(e => isSamePhone10(e.customerPhone, myPhone))
         .slice()
         .sort((a, b) => (b._ts || 0) - (a._ts || 0));
-      const nextSig = computeCustomerEstimatesRenderSig(allMine);
+      const allMine = allMineUnfiltered.filter(e => matchesEnquirySearchQuery(e, q));
+      const nextSig = `${customerEstimateStageFilter}|${q}|` + computeCustomerEstimatesRenderSig(allMineUnfiltered);
       if (fromBackground) {
         if (window.isUserEditingCustomerPaymentForm() || hasActiveCustomerPaymentDraft()) {
           return;
@@ -2708,49 +2759,79 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       }
       captureAllVisibleCustomerPaymentDrafts();
       lastCustomerEstimatesRenderSig = nextSig;
-      const pendingMine = allMine.filter(e => e.stage === "PENDING");
-      const activeQuotedMine = allMine.filter(e => e.stage !== "PENDING" && (e.stage === "ESTIMATE_SEND" || e.noteRefillAllowed));
-      const historyMine = allMine.filter(e => e.stage !== "PENDING" && e.stage !== "ESTIMATE_SEND" && !e.noteRefillAllowed);
+
+      const filteredMine = customerEstimateStageFilter === "ALL"
+        ? allMine
+        : customerEstimateStageFilter === "ACTION"
+          ? allMine.filter(isCustomerActionNeeded)
+          : allMine.filter(e => e.stage === customerEstimateStageFilter);
+
+      const pendingMine = filteredMine.filter(e => e.stage === "PENDING");
+      const activeQuotedMine = filteredMine.filter(e => e.stage !== "PENDING" && isCustomerActionNeeded(e));
+      const historyMine = filteredMine.filter(e => e.stage !== "PENDING" && !isCustomerActionNeeded(e));
       const quotedMine = activeQuotedMine.concat(historyMine);
 
-      if (allMine.length === 0) {
+      if (allMineUnfiltered.length === 0) {
         wrap.innerHTML = `<div class="bg-white rounded-2xl border border-[#E7DDD0] p-8 text-center text-xs font-bold text-stone-400">No quotation requests or estimates yet. Add items to Cart and tap "Ask Quotation".</div>`;
         return;
       }
 
-      const pendingHtml = pendingMine.map(req => {
+      if (filteredMine.length === 0) {
+        wrap.innerHTML = `<div class="bg-white rounded-2xl border border-[#E7DDD0] p-8 text-center text-xs font-bold text-stone-400">No estimates match this filter${q ? " or search" : ""}.</div>`;
+        return;
+      }
+
+      const buildPendingCardHtml = (req) => {
         const cardKey = `cust_${req.id}`;
         const isExpanded = expandedCardIds.has(cardKey);
+        const cardBorderCls = isExpanded ? "neo-expanded" : "";
         return `
-          <div class="bg-white rounded-2xl border-2 ${isExpanded ? "border-[#F59E0B] shadow-sm" : "border-amber-300"} overflow-hidden transition">
+          <div class="neo-enquiry-card ${cardBorderCls} overflow-hidden transition">
             <div
               onclick="window.toggleOrderCardExpand('${escapeAttr(cardKey)}')"
-              class="p-3.5 flex items-center justify-between gap-2 cursor-pointer hover:bg-[#FAF6F0]/70 transition select-none"
+              class="p-3.5 flex items-center justify-between gap-2 cursor-pointer transition select-none ${isExpanded ? "neo-expanded-header" : "hover:bg-[#FAF6F0]/80"}"
             >
-              <div class="min-w-0">
+              <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="font-black text-xs text-[#241711]">${escapeHtml(req.id)}</span>
-                  <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900">⏳ AWAITING STORE QUOTE</span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900">⏳ AWAITING QUOTE</span>
+                  ${isExpanded ? `<span class="bg-[#241711] text-[#FBBF24] text-[9px] font-black px-2 py-0.5 rounded-full">▲ EXPANDED</span>` : ""}
                 </div>
-                <span class="block text-[10px] text-stone-500 mt-0.5">Requested: ${escapeHtml(req.createdAt)} • ${(req.items || []).length} item${(req.items || []).length > 1 ? "s" : ""}</span>
+                <p class="text-[10px] text-stone-600 mt-1 truncate">${escapeHtml(req.createdAt)} • ${(req.items || []).length} item${(req.items || []).length > 1 ? "s" : ""}</p>
               </div>
-              <button
-                type="button"
-                onclick="event.stopPropagation(); window.toggleOrderCardExpand('${escapeAttr(cardKey)}')"
-                title="${isExpanded ? "Collapse (C)" : "Expand (E)"}"
-                class="px-2.5 py-1.5 rounded-xl bg-[#241711] text-[#FBBF24] text-[10px] font-black shrink-0 cursor-pointer"
-              >
-                ${isExpanded ? "▾ C" : "▸ E"}
-              </button>
+              <div class="flex items-center gap-2 shrink-0">
+                <div class="text-right">
+                  <span class="block text-[9px] text-stone-500 font-bold">Total</span>
+                  <span class="text-xs font-black text-stone-400">Pending</span>
+                </div>
+                <button
+                  type="button"
+                  onclick="event.stopPropagation(); window.toggleOrderCardExpand('${escapeAttr(cardKey)}')"
+                  title="${isExpanded ? "Collapse (C)" : "Expand (E)"}"
+                  class="px-2.5 py-1.5 rounded-xl ${isExpanded ? "bg-[#F59E0B] text-[#1A100C] border border-[#241711]" : "bg-[#241711] text-[#FBBF24]"} text-[10px] font-black flex items-center gap-1 shadow-xs cursor-pointer"
+                >
+                  <span>${isExpanded ? "▾ C" : "▸ E"}</span>
+                </button>
+              </div>
             </div>
             ${isExpanded ? `
-              <div class="px-3.5 pb-3.5 pt-2 border-t border-[#EFE7DC] text-xs text-stone-700 space-y-1">
-                ${(req.items || []).map((it, i) => `<div>${i + 1}. ${escapeHtml(it.name)} — <strong>Qty: ${it.qty}</strong></div>`).join("")}
+              <div class="neo-expanded-body px-3.5 pb-3.5 pt-3 text-xs text-stone-700 space-y-2">
+                ${req.note ? `<p class="text-[11px] bg-[#FAF6F0] border border-[#E7DDD0] rounded-xl px-3 py-1.5"><strong>Your Note:</strong> ${escapeHtml(req.note)}</p>` : ""}
+                <div class="space-y-1">
+                  ${(req.items || []).map((it, i) => `<div class="py-1 border-b border-stone-100">${i + 1}. ${escapeHtml(it.name)} — <strong>Qty: ${it.qty}</strong></div>`).join("")}
+                </div>
+                <div class="pt-2 border-t border-amber-200/80 flex items-center justify-between text-[10px] font-bold text-stone-500">
+                  <span>End of ${escapeHtml(req.id)}</span>
+                  <button type="button" onclick="window.toggleOrderCardExpand('${escapeAttr(cardKey)}')" class="text-[#B45309] font-black hover:underline cursor-pointer">
+                    ▲ Collapse Card
+                  </button>
+                </div>
               </div>
             ` : ""}
           </div>
         `;
-      }).join("");
+      };
+      const pendingHtml = pendingMine.map(buildPendingCardHtml).join("");
 
       const buildQuotedCardHtml = (est) => {
         const cardKey = `cust_${est.id}`;
@@ -2862,36 +2943,49 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
               ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800">⏳ VERIFYING PAYMENT</span>`
               : est.stage === "EXPIRED"
                 ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-red-100 text-red-800">⌛ EXPIRED</span>`
-                : `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900">🔔 QUOTED / PAY NOW</span>`;
+                : est.noteRefillAllowed
+                  ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-200 text-[#1A100C]">🔄 RE-FILL ₹10 NOTE</span>`
+                  : `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900">🔔 QUOTED / PAY NOW</span>`;
+        const isActionCard = isCustomerActionNeeded(est);
+        const cardBorderCls = isExpanded
+          ? "neo-expanded"
+          : isActionCard
+            ? "neo-action-card"
+            : "";
 
         return `
-          <div class="bg-white rounded-2xl border-2 ${est.deliveryDone ? "border-emerald-700" : isConfirmed ? "border-emerald-500" : est.stage === "EXPIRED" ? "border-red-300" : "border-[#F59E0B]"} shadow-sm overflow-hidden transition">
+          <div class="neo-enquiry-card ${cardBorderCls} overflow-hidden transition">
             <div
               onclick="window.toggleOrderCardExpand('${escapeAttr(cardKey)}')"
-              class="p-3.5 flex items-center justify-between gap-2 cursor-pointer hover:bg-[#FAF6F0]/70 transition select-none"
+              class="p-3.5 flex items-center justify-between gap-2 cursor-pointer transition select-none ${isExpanded ? "neo-expanded-header" : "hover:bg-[#FAF6F0]/80"}"
             >
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="font-black text-xs text-[#241711]">${escapeHtml(est.id)}</span>
                   ${custStatusPill}
+                  ${isExpanded ? `<span class="bg-[#241711] text-[#FBBF24] text-[9px] font-black px-2 py-0.5 rounded-full">▲ EXPANDED</span>` : ""}
+                  ${est.tenRupeeNoteNo ? `<span class="bg-white/90 border border-[#F59E0B] text-[#241711] text-[10px] font-mono font-black px-2 py-0.5 rounded-full">💵 ${escapeHtml(est.tenRupeeNoteNo)}</span>` : ""}
                 </div>
-                <span class="block text-[10px] text-stone-500 mt-0.5 truncate">${escapeHtml(est.estimateSentAt || est.createdAt)} • ${(est.items || []).length} item${(est.items || []).length > 1 ? "s" : ""} ${est.tenRupeeNoteNo ? "• Note: " + escapeHtml(est.tenRupeeNoteNo) : ""}</span>
+                <p class="text-[10px] text-stone-600 mt-1 truncate">${escapeHtml(est.estimateSentAt || est.createdAt)} • ${(est.items || []).length} item${(est.items || []).length > 1 ? "s" : ""}${est.utrRef ? " • UTR: " + escapeHtml(est.utrRef) : ""}${est.paymentProofPhoto ? " • 📸 SS Attached" : ""}</p>
               </div>
               <div class="flex items-center gap-2 shrink-0">
-                <span class="text-sm font-black text-[#B45309]">₹${Number(est.grandTotal || 0).toLocaleString("en-IN")}</span>
+                <div class="text-right">
+                  <span class="block text-[9px] text-stone-500 font-bold">Total</span>
+                  <span class="text-sm font-black text-[#B45309]">₹${Number(est.grandTotal || 0).toLocaleString("en-IN")}</span>
+                </div>
                 <button
                   type="button"
                   onclick="event.stopPropagation(); window.toggleOrderCardExpand('${escapeAttr(cardKey)}')"
                   title="${isExpanded ? "Collapse (C)" : "Expand (E)"}"
-                  class="px-2.5 py-1.5 rounded-xl bg-[#241711] text-[#FBBF24] text-[10px] font-black cursor-pointer"
+                  class="px-2.5 py-1.5 rounded-xl ${isExpanded ? "bg-[#F59E0B] text-[#1A100C] border border-[#241711]" : "bg-[#241711] text-[#FBBF24]"} text-[10px] font-black flex items-center gap-1 shadow-xs cursor-pointer"
                 >
-                  ${isExpanded ? "▾ C" : "▸ E"}
+                  <span>${isExpanded ? "▾ C" : "▸ E"}</span>
                 </button>
               </div>
             </div>
 
             ${isExpanded ? `
-              <div class="px-4 pb-4 pt-2 border-t border-[#EFE7DC] space-y-3">
+              <div class="neo-expanded-body px-3.5 pb-3.5 pt-3 space-y-3">
                 <div class="space-y-1 text-xs">
                   ${(est.items || []).map((it, i) => `
                     <div class="flex justify-between gap-2 py-1 border-b border-stone-100">
@@ -3105,6 +3199,12 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
                     </div>
                   </div>
                 `}
+                <div class="pt-2 border-t border-amber-200/80 flex items-center justify-between text-[10px] font-bold text-stone-500">
+                  <span>End of ${escapeHtml(est.id)}</span>
+                  <button type="button" onclick="window.toggleOrderCardExpand('${escapeAttr(cardKey)}')" class="text-[#B45309] font-black hover:underline cursor-pointer">
+                    ▲ Collapse Card
+                  </button>
+                </div>
               </div>
             ` : ""}
           </div>
@@ -3112,26 +3212,26 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       };
 
       const sections = [];
-      if (pendingMine.length > 0) {
+      if (activeQuotedMine.length > 0) {
         sections.push(`
           <div class="flex items-center justify-between px-1 pt-0.5">
+            <span class="text-[11px] font-black uppercase tracking-wider text-red-700">🔔 ACTION NEEDED / PAY NOW (${activeQuotedMine.length}) — NEWEST FIRST</span>
+          </div>
+        `);
+        sections.push(activeQuotedMine.map(buildQuotedCardHtml).join(""));
+      }
+      if (pendingMine.length > 0) {
+        sections.push(`
+          <div class="flex items-center justify-between px-1 ${sections.length > 0 ? "pt-3 border-t border-[#E7DDD0]" : "pt-0.5"}">
             <span class="text-[11px] font-black uppercase tracking-wider text-amber-900">⏳ AWAITING STORE QUOTE (${pendingMine.length}) — NEWEST FIRST</span>
           </div>
         `);
         sections.push(pendingHtml);
       }
-      if (activeQuotedMine.length > 0) {
-        sections.push(`
-          <div class="flex items-center justify-between px-1 ${sections.length > 0 ? "pt-3 border-t border-[#E7DDD0]" : "pt-0.5"}">
-            <span class="text-[11px] font-black uppercase tracking-wider text-[#B45309]">🔔 QUOTED / PAY NOW (${activeQuotedMine.length}) — NEWEST FIRST</span>
-          </div>
-        `);
-        sections.push(activeQuotedMine.map(buildQuotedCardHtml).join(""));
-      }
       if (historyMine.length > 0) {
         sections.push(`
           <div class="flex items-center justify-between px-1 ${sections.length > 0 ? "pt-3 border-t border-[#E7DDD0]" : "pt-0.5"}">
-            <span class="text-[11px] font-black uppercase tracking-wider text-stone-500">✅ PAID, COMPLETED &amp; EXPIRED (${historyMine.length}) — NEWEST FIRST</span>
+            <span class="text-[11px] font-black uppercase tracking-wider text-stone-500">✅ VERIFYING, COMPLETED &amp; EXPIRED (${historyMine.length}) — NEWEST FIRST</span>
           </div>
         `);
         sections.push(historyMine.map(buildQuotedCardHtml).join(""));

@@ -29,7 +29,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-  <link rel="stylesheet" href="./styles.css?v=20270102c" />
+  <link rel="stylesheet" href="./styles.css?v=20270102d" />
   
 
 </head>
@@ -525,16 +525,61 @@
           </a>
         </div>
 
-        <div class="bg-white rounded-2xl border border-[#E7DDD0] p-3.5">
-          <div class="flex items-center justify-between gap-2">
-            <h2 class="text-sm sm:text-base font-black text-[#241711] flex items-center gap-2">
-              <span>🔔 My Estimates, Payment QR &amp; Delivery Token</span>
-            </h2>
-            <span class="text-[10px] font-black bg-[#FAF6F0] border border-[#E7DDD0] text-stone-600 px-2 py-0.5 rounded-lg shrink-0">Tap card: E / C • v2c</span>
+        <div class="bg-white rounded-2xl border border-[#E7DDD0] p-3.5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFE7DC] pb-2.5">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <h2 class="text-sm sm:text-base font-black text-[#241711]">
+                  🔔 My Estimates &amp; Quotes
+                </h2>
+                <span id="custEstHeaderPendingPill" class="bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full whitespace-nowrap shrink-0">0 Action Needed</span>
+              </div>
+              <p class="text-[11px] text-stone-500 mt-0.5">
+                <strong>Action Needed</strong> (Pay / Re-Fill) stay on top (Newest → Oldest); <strong>Awaiting Quote / Completed</strong> move below • <strong>+91 <span id="custEstHeaderPhone"></span></strong>.
+              </p>
+            </div>
+            <span class="text-[10px] font-black bg-[#FAF6F0] border border-[#E7DDD0] text-stone-600 px-2 py-0.5 rounded-lg shrink-0">Tap card: E / C • v2d</span>
           </div>
-          <p class="text-[11px] text-stone-500 mt-0.5">
-            Track your quotation requests &amp; official estimates for <strong>+91 <span id="custEstHeaderPhone"></span></strong>. Pay via UPI QR (attach <strong>UTR + Payment Screenshot</strong>), select Delivery Method, and lock your <strong>₹10 Note Physical OTP</strong>.
-          </p>
+
+          <div class="relative">
+            <span class="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 text-xs pointer-events-none">🔍</span>
+            <input
+              id="custEstimatesSearchInput"
+              type="text"
+              placeholder="Search ENQ/EST ID, UTR, ₹10 note, or item..."
+              oninput="window.onCustomerEstimateSearchChange()"
+              class="w-full h-9 pl-8 pr-8 rounded-xl bg-[#FAF6F0] border border-[#D6C7B5] focus:border-[#F59E0B] focus:bg-white text-xs sm:text-sm font-semibold text-[#1C1410] outline-none transition"
+            />
+            <button
+              id="btnClearCustEstSearch"
+              type="button"
+              onclick="document.getElementById('custEstimatesSearchInput').value=''; window.onCustomerEstimateSearchChange();"
+              class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-800 text-xs font-black cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <button id="custEstTabAll" type="button" onclick="window.setCustomerEstimateStageFilter('ALL')" class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-[#241711] text-[#FBBF24] shrink-0 cursor-pointer">
+              All (<span id="custEstCountAll">0</span>)
+            </button>
+            <button id="custEstTabAction" type="button" onclick="window.setCustomerEstimateStageFilter('ACTION')" class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-[#FAF6F0] text-[#241711] border border-[#E7DDD0] shrink-0 cursor-pointer">
+              Action Needed (<span id="custEstCountAction">0</span>)
+            </button>
+            <button id="custEstTabPending" type="button" onclick="window.setCustomerEstimateStageFilter('PENDING')" class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-[#FAF6F0] text-[#241711] border border-[#E7DDD0] shrink-0 cursor-pointer">
+              Awaiting Quote (<span id="custEstCountPending">0</span>)
+            </button>
+            <button id="custEstTabPaid" type="button" onclick="window.setCustomerEstimateStageFilter('CONFIRMED_PAID')" class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-[#FAF6F0] text-[#241711] border border-[#E7DDD0] shrink-0 cursor-pointer">
+              Verifying / Paid (<span id="custEstCountPaid">0</span>)
+            </button>
+            <button id="custEstTabBilled" type="button" onclick="window.setCustomerEstimateStageFilter('BILLED')" class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-[#FAF6F0] text-[#241711] border border-[#E7DDD0] shrink-0 cursor-pointer">
+              Billed (<span id="custEstCountBilled">0</span>)
+            </button>
+            <button id="custEstTabExpired" type="button" onclick="window.setCustomerEstimateStageFilter('EXPIRED')" class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-[#FAF6F0] text-[#241711] border border-[#E7DDD0] shrink-0 cursor-pointer">
+              Expired (<span id="custEstCountExpired">0</span>)
+            </button>
+          </div>
         </div>
         <div id="customerEstimatesListContainer" class="space-y-2.5"></div>
       </section>
@@ -544,9 +589,9 @@
         <div class="bg-white rounded-2xl border border-[#E7DDD0] p-3.5 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFE7DC] pb-2.5">
             <div>
-              <h2 class="text-sm sm:text-base font-black text-[#241711] flex items-center gap-1.5">
+              <h2 class="text-sm sm:text-base font-black text-[#241711] flex items-center gap-1.5 flex-wrap">
                 <span>📩 Customer Enquiries &amp; Estimates</span>
-                <span id="enqHeaderPendingPill" class="bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full">0 Action Needed</span>
+                <span id="enqHeaderPendingPill" class="bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full whitespace-nowrap shrink-0">0 Action Needed</span>
               </h2>
               <p class="text-[11px] text-stone-500">
                 <strong>Pending / Action Needed</strong> stay on top (Newest → Oldest); <strong>Responded / Completed</strong> move below.
@@ -1555,16 +1600,16 @@
 
     </script>
 
-<script src="./ghws_utils.js?v=20270102c"></script>
+<script src="./ghws_utils.js?v=20270102d"></script>
 
-<script src="./ghws_firebase.js?v=20270102c"></script>
+<script src="./ghws_firebase.js?v=20270102d"></script>
 
-<script src="./ghws_auth.js?v=20270102c"></script>  
+<script src="./ghws_auth.js?v=20270102d"></script>  
 
         
-<script src="./ghws_sync.js?v=20270102c"></script>
+<script src="./ghws_sync.js?v=20270102d"></script>
   
- <script src="./ghws_app.js?v=20270102c"></script>
+ <script src="./ghws_app.js?v=20270102d"></script>
   
 
   
