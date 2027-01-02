@@ -523,7 +523,9 @@ const GhwsFirebaseSync = (function () {
           updateCustomerEstimateBadges();
           if (activeBottomNav === "enquiries") renderEnquiriesPage();
           if (activeBottomNav === "estimates") {
-            renderCustomerEstimatesPage();
+            if (!(typeof window.isUserEditingCustomerPaymentForm === "function" && window.isUserEditingCustomerPaymentForm())) {
+              renderCustomerEstimatesPage();
+            }
             if (currentSession && currentSession.role === "customer") {
               const deliveredNow = cloudList.find(
                 e => isSamePhone10(e.customerPhone, currentSession.phone) && e.deliveryDone && e.deliveryDoneMessage
@@ -807,7 +809,11 @@ const GhwsFirebaseSync = (function () {
         updateEnquiryBadges();
         updateCustomerEstimateBadges();
         if (activeBottomNav === "enquiries") renderEnquiriesPage();
-        if (activeBottomNav === "estimates") renderCustomerEstimatesPage();
+        if (activeBottomNav === "estimates") {
+          if (!(typeof window.isUserEditingCustomerPaymentForm === "function" && window.isUserEditingCustomerPaymentForm())) {
+            renderCustomerEstimatesPage();
+          }
+        }
       }
       updateReadStatusUi(true);
     }).catch(() => {});

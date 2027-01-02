@@ -444,22 +444,153 @@
     // =====================================================================
     // PART J: CART, PAYMENT PROOF, ₹10 NOTE OTP & PDF SHARE
     // =====================================================================
+    const MAX_PROOF_DATA_URL_LEN = 320000;
+    const CUST_PAYMENT_DRAFTS_STORAGE_KEY = "ghws_cust_payment_drafts_v1";
+    const customerPaymentDrafts = {};
+    let customerPaymentTextDraftsLoaded = false;
+
+    function loadCustomerPaymentTextDraftsOnce() {
+      if (customerPaymentTextDraftsLoaded) return;
+      customerPaymentTextDraftsLoaded = true;
+      try {
+        const stored = readJson(CUST_PAYMENT_DRAFTS_STORAGE_KEY, {});
+        if (stored && typeof stored === "object") {
+          Object.keys(stored).forEach((estId) => {
+            if (stored[estId] && typeof stored[estId] === "object") {
+              customerPaymentDrafts[estId] = Object.assign({}, stored[estId], customerPaymentDrafts[estId] || {});
+            }
+          });
+        }
+      } catch (e) {}
+    }
+
+    function persistCustomerPaymentTextDrafts() {
+      try {
+        const textOnly = {};
+        Object.keys(customerPaymentDrafts).forEach((estId) => {
+          const d = customerPaymentDrafts[estId];
+          if (!d || typeof d !== "object") return;
+          const entry = {};
+          ["deliveryMethod", "receiverName", "receiverPhone", "deliveryAddress", "utrRef", "tenRupeeNoteNo"].forEach((k) => {
+            if (d[k] !== undefined) entry[k] = d[k];
+          });
+          if (Object.keys(entry).length > 0) textOnly[estId] = entry;
+        });
+        writeJson(CUST_PAYMENT_DRAFTS_STORAGE_KEY, textOnly);
+      } catch (e) {}
+    }
+
+    function getCustomerPaymentDraft(estId) {
+      loadCustomerPaymentTextDraftsOnce();
+      if (!estId) return {};
+      return customerPaymentDrafts[estId] || {};
+    }
+
+    function updateCustomerPaymentDraft(estId, patch) {
+      loadCustomerPaymentTextDraftsOnce();
+      if (!estId || !patch || typeof patch !== "object") return;
+      customerPaymentDrafts[estId] = Object.assign({}, customerPaymentDrafts[estId] || {}, patch);
+      persistCustomerPaymentTextDrafts();
+    }
+
+    function clearCustomerPaymentDraft(estId) {
+      loadCustomerPaymentTextDraftsOnce();
+      if (!estId) return;
+      delete customerPaymentDrafts[estId];
+      delete estimatePaymentSsOcrState[estId];
+      persistCustomerPaymentTextDrafts();
+    }
+
+    function captureCustomerPaymentFormDraft(estId) {
+      if (!estId) return;
+      const methodEl = document.getElementById(`custDelivMethod_${estId}`);
+      const recvNameEl = document.getElementById(`custRecvName_${estId}`);
+      const recvPhoneEl = document.getElementById(`custRecvPhone_${estId}`);
+      const addrEl = document.getElementById(`custAddr_${estId}`);
+      const utrEl = document.getElementById(`custUtr_${estId}`);
+      const paySsEl = document.getElementById(`custPaySsData_${estId}`);
+      const paySsStatusEl = document.getElementById(`custPaySsStatus_${estId}`);
+      const noteNoEl = document.getElementById(`custNoteNo_${estId}`);
+      const notePhotoEl = document.getElementById(`custNotePhotoData_${estId}`);
+      const noteStatusEl = document.getElementById(`custNotePhotoStatus_${estId}`);
+
+      if (!methodEl && !utrEl && !paySsEl && !noteNoEl && !notePhotoEl) return;
+
+      const patch = {};
+      if (methodEl) patch.deliveryMethod = methodEl.value;
+      if (recvNameEl) patch.receiverName = recvNameEl.value;
+      if (recvPhoneEl) patch.receiverPhone = recvPhoneEl.value;
+      if (addrEl) patch.deliveryAddress = addrEl.value;
+      if (utrEl) patch.utrRef = utrEl.value;
+      if (paySsEl && paySsEl.value) patch.paymentProofPhoto = paySsEl.value;
+      if (paySsStatusEl && paySsEl && paySsEl.value) {
+        patch.paySsStatusText = paySsStatusEl.textContent.trim();
+        patch.paySsStatusClass = paySsStatusEl.className;
+      }
+      if (noteNoEl) patch.tenRupeeNoteNo = noteNoEl.value;
+      if (notePhotoEl && notePhotoEl.value) patch.tenRupeeNotePhoto = notePhotoEl.value;
+      if (noteStatusEl && notePhotoEl && notePhotoEl.value) {
+        patch.noteStatusText = noteStatusEl.textContent.trim();
+        patch.noteStatusClass = noteStatusEl.className;
+      }
+      updateCustomerPaymentDraft(estId, patch);
+    }
+
+    function captureAllVisibleCustomerPaymentDrafts() {
+      const wrap = document.getElementById("customerEstimatesListContainer");
+      if (!wrap) return;
+      const seen = new Set();
+      wrap.querySelectorAll('[id^="custUtr_"], [id^="custDelivMethod_"], [id^="custPaySsData_"], [id^="custNoteNo_"], [id^="custNotePhotoData_"]').forEach((el) => {
+        const m = String(el.id || "").match(/^(?:custUtr|custDelivMethod|custPaySsData|custNoteNo|custNotePhotoData)_(.+)$/);
+        if (m && m[1] && !seen.has(m[1])) {
+          seen.add(m[1]);
+          captureCustomerPaymentFormDraft(m[1]);
+        }
+      });
+    }
+
+    window.onCustomerPaymentDraftChange = function (estId) {
+      captureCustomerPaymentFormDraft(estId);
+    };
+
+    window.isUserEditingCustomerPaymentForm = function () {
+      const wrap = document.getElementById("customerEstimatesListContainer");
+      const active = document.activeElement;
+      if (!wrap || !active || !wrap.contains(active)) return false;
+      const tag = String(active.tagName || "").toUpperCase();
+      return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+    };
+
     function compressNoteImageFile(file) {
       return new Promise((resolve) => {
         const reader = new FileReader();
         reader.onload = () => {
           const img = new Image();
           img.onload = () => {
-            const maxDim = 720;
-            const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
             const canvas = document.createElement("canvas");
-            canvas.width = Math.max(1, Math.round(img.width * scale));
-            canvas.height = Math.max(1, Math.round(img.height * scale));
             const ctx = canvas.getContext("2d");
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            resolve(canvas.toDataURL("image/jpeg", 0.76));
+            const passes = [
+              { maxDim: 720, quality: 0.76 },
+              { maxDim: 640, quality: 0.62 },
+              { maxDim: 540, quality: 0.50 },
+              { maxDim: 480, quality: 0.42 }
+            ];
+            let bestUrl = "";
+            for (const pass of passes) {
+              const scale = Math.min(1, pass.maxDim / Math.max(img.width, img.height));
+              canvas.width = Math.max(1, Math.round(img.width * scale));
+              canvas.height = Math.max(1, Math.round(img.height * scale));
+              ctx.clearRect(0, 0, canvas.width, canvas.height);
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              bestUrl = canvas.toDataURL("image/jpeg", pass.quality);
+              if (bestUrl.length <= MAX_PROOF_DATA_URL_LEN) break;
+            }
+            resolve(bestUrl);
           };
-          img.onerror = () => resolve(String(reader.result || ""));
+          img.onerror = () => {
+            const raw = String(reader.result || "");
+            resolve(raw.length <= MAX_PROOF_DATA_URL_LEN ? raw : "");
+          };
           img.src = String(reader.result || "");
         };
         reader.onerror = () => resolve("");
@@ -469,6 +600,14 @@
 
     function applyCapturedNotePhotoToEstimate(estId, dataUrl, sourceLabel) {
       if (!estId || !dataUrl) return;
+      const statusText = `✓ ₹10 Note Photo selected via ${sourceLabel}`;
+      const statusClass = "text-[11px] font-black text-emerald-700 text-center";
+      updateCustomerPaymentDraft(estId, {
+        tenRupeeNotePhoto: dataUrl,
+        noteStatusText: statusText,
+        noteStatusClass: statusClass
+      });
+
       const inputEl = document.getElementById(`custNotePhotoData_${estId}`);
       const previewEl = document.getElementById(`custNotePhotoPreview_${estId}`);
       const statusEl = document.getElementById(`custNotePhotoStatus_${estId}`);
@@ -478,8 +617,8 @@
         previewEl.classList.remove("hidden");
       }
       if (statusEl) {
-        statusEl.textContent = `✓ ₹10 Note Photo selected via ${sourceLabel}`;
-        statusEl.className = "text-[11px] font-black text-emerald-700 text-center";
+        statusEl.textContent = statusText;
+        statusEl.className = statusClass;
       }
       showToast(`₹10 Note photo added via ${sourceLabel}!`, sourceLabel === "Camera" ? "📷" : "🖼️");
     }
@@ -488,19 +627,27 @@
 
     async function applyCapturedPaymentSsToEstimate(estId, dataUrl) {
       if (!estId || !dataUrl) return;
+      const scanningText = "⏳ Scanning payment screenshot via OCR to verify Official Estimate QR...";
+      const scanningClass = "text-[11px] font-black text-sky-800 text-center";
+
+      estimatePaymentSsOcrState[estId] = false;
+      updateCustomerPaymentDraft(estId, {
+        paymentProofPhoto: dataUrl,
+        paySsStatusText: scanningText,
+        paySsStatusClass: scanningClass
+      });
+
       const inputEl = document.getElementById(`custPaySsData_${estId}`);
       const previewEl = document.getElementById(`custPaySsPreview_${estId}`);
       const statusEl = document.getElementById(`custPaySsStatus_${estId}`);
-
-      estimatePaymentSsOcrState[estId] = false;
       if (inputEl) inputEl.value = dataUrl;
       if (previewEl) {
         previewEl.src = dataUrl;
         previewEl.classList.remove("hidden");
       }
       if (statusEl) {
-        statusEl.textContent = `⏳ Scanning payment screenshot via OCR to verify Official Estimate QR...`;
-        statusEl.className = "text-[11px] font-black text-sky-800 text-center";
+        statusEl.textContent = scanningText;
+        statusEl.className = scanningClass;
       }
 
       const est = getEnquiriesList().find(e => e.id === estId);
@@ -508,19 +655,28 @@
       const expectedUpi = (est && est.upiId) || cfg.upiId || "";
 
       const check = await verifyEstimateQrScreenshotOCR(dataUrl, expectedUpi);
+      // Ignore stale OCR result if user replaced or cleared the screenshot meanwhile.
+      if (getCustomerPaymentDraft(estId).paymentProofPhoto !== dataUrl) return;
+
+      const finalText = check.ok ? `✅ ${check.reason}` : `❌ ${check.reason}`;
+      const finalClass = check.ok
+        ? "text-[11px] font-black text-emerald-700 text-center"
+        : "text-[11px] font-black text-red-700 text-center";
+      estimatePaymentSsOcrState[estId] = Boolean(check.ok);
+      updateCustomerPaymentDraft(estId, {
+        paySsStatusText: finalText,
+        paySsStatusClass: finalClass
+      });
+
+      // Re-query DOM in case a background sync re-rendered while OCR ran.
+      const liveStatusEl = document.getElementById(`custPaySsStatus_${estId}`);
+      if (liveStatusEl) {
+        liveStatusEl.textContent = finalText;
+        liveStatusEl.className = finalClass;
+      }
       if (check.ok) {
-        estimatePaymentSsOcrState[estId] = true;
-        if (statusEl) {
-          statusEl.textContent = `✅ ${check.reason}`;
-          statusEl.className = "text-[11px] font-black text-emerald-700 text-center";
-        }
         showToast("Official Estimate QR verified in screenshot!", "✅");
       } else {
-        estimatePaymentSsOcrState[estId] = false;
-        if (statusEl) {
-          statusEl.textContent = `❌ ${check.reason}`;
-          statusEl.className = "text-[11px] font-black text-red-700 text-center";
-        }
         showToast(check.reason, "🚫");
       }
     }
@@ -641,6 +797,10 @@
       const file = ev.target.files?.[0];
       if (!file) return;
       const dataUrl = await compressNoteImageFile(file);
+      if (!dataUrl) {
+        showToast("Could not load ₹10 Note photo (too large or unreadable). Please try a clearer JPEG/PNG.", "⚠️");
+        return;
+      }
       applyCapturedNotePhotoToEstimate(estId, dataUrl, sourceLabel);
     };
 
@@ -648,6 +808,10 @@
       const file = ev.target.files?.[0];
       if (!file) return;
       const dataUrl = await compressNoteImageFile(file);
+      if (!dataUrl) {
+        showToast("Could not load Payment SS (too large or unreadable). Please try a clearer screenshot.", "⚠️");
+        return;
+      }
       applyCapturedPaymentSsToEstimate(estId, dataUrl);
     };
 
@@ -2293,6 +2457,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         if (addrLabel) addrLabel.textContent = "Destination City, Full Address & Preferred Transport/Courier *";
         if (addrInput) addrInput.placeholder = "Enter destination city, address & preferred transport agency...";
       }
+      updateCustomerPaymentDraft(estId, { deliveryMethod: val });
     };
 
     window.copyCustomerUpiId = function (upiId) {
@@ -2319,6 +2484,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
     };
 
     function renderCustomerEstimatesPage() {
+      captureAllVisibleCustomerPaymentDrafts();
       const wrap = document.getElementById("customerEstimatesListContainer");
       const myPhone = currentSession?.phone || "";
       const allMine = getNormalizedEnquiriesForView()
@@ -2377,7 +2543,19 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         const cfg = getAppConfig();
         const upiId = est.upiId || cfg.upiId;
         const upiUri = est.upiUri || `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent("Guru Hardware Store")}&am=${Number(est.grandTotal || 0).toFixed(2)}&cu=INR`;
-        const selectedMethod = est.deliveryMethod || DELIVERY_METHODS.PICKUP;
+        const draft = (!isConfirmed || est.noteRefillAllowed) ? getCustomerPaymentDraft(est.id) : {};
+        const selectedMethod = draft.deliveryMethod || est.deliveryMethod || DELIVERY_METHODS.PICKUP;
+        const draftRecvName = draft.receiverName !== undefined ? draft.receiverName : (est.receiverName || est.customerName || "");
+        const draftRecvPhone = draft.receiverPhone !== undefined ? draft.receiverPhone : (est.receiverPhone || est.customerPhone || "");
+        const draftAddr = draft.deliveryAddress !== undefined ? draft.deliveryAddress : (est.deliveryAddress || "");
+        const draftUtr = draft.utrRef !== undefined ? draft.utrRef : (est.utrRef || "");
+        const draftPaySsPhoto = draft.paymentProofPhoto || est.paymentProofPhoto || "";
+        const draftPaySsStatusText = draft.paySsStatusText || (draftPaySsPhoto ? "✓ Payment Screenshot / Photo Attached" : "Upload full UPI payment screenshot (OCR verified)");
+        const draftPaySsStatusClass = draft.paySsStatusClass || `text-[11px] font-bold ${draftPaySsPhoto ? "text-emerald-700" : "text-stone-500"} text-center`;
+        const draftNoteNo = draft.tenRupeeNoteNo !== undefined ? draft.tenRupeeNoteNo : (est.tenRupeeNoteNo || "");
+        const draftNotePhoto = draft.tenRupeeNotePhoto || est.tenRupeeNotePhoto || "";
+        const draftNoteStatusText = draft.noteStatusText || (draftNotePhoto ? "✓ ₹10 Note Photo Attached" : "Select Camera to snap live or Gallery to pick existing photo");
+        const draftNoteStatusClass = draft.noteStatusClass || `text-[11px] font-bold ${draftNotePhoto ? "text-emerald-700" : "text-stone-500"} text-center`;
         const requiresTenRupeeNote = selectedMethod === DELIVERY_METHODS.PICKUP || selectedMethod === DELIVERY_METHODS.LOCAL;
         const isNoteLocked = Boolean(est.tenRupeeNoteLocked && est.tenRupeeNoteNo && !est.noteRefillAllowed);
 
@@ -2423,7 +2601,8 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
                 id="custNoteNo_${escapeAttr(est.id)}"
                 type="text"
                 maxlength="16"
-                value="${escapeAttr(est.tenRupeeNoteNo || "")}"
+                value="${escapeAttr(draftNoteNo)}"
+                oninput="window.onCustomerPaymentDraftChange('${escapeAttr(est.id)}')"
                 placeholder="Enter ₹10 Note Serial No. (e.g. 45K 123456)"
                 class="w-full px-3 py-2.5 rounded-xl border-2 border-[#D6C7B5] bg-white font-mono text-xs sm:text-sm font-black uppercase outline-none focus:border-[#F59E0B]"
               />
@@ -2450,11 +2629,11 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
                 </button>
               </div>
 
-              <p id="custNotePhotoStatus_${escapeAttr(est.id)}" class="text-[11px] font-bold ${est.tenRupeeNotePhoto ? "text-emerald-700" : "text-stone-500"} text-center">
-                ${est.tenRupeeNotePhoto ? "✓ ₹10 Note Photo Attached" : "Select Camera to snap live or Gallery to pick existing photo"}
+              <p id="custNotePhotoStatus_${escapeAttr(est.id)}" class="${escapeAttr(draftNoteStatusClass)}">
+                ${escapeHtml(draftNoteStatusText)}
               </p>
-              <img id="custNotePhotoPreview_${escapeAttr(est.id)}" src="${escapeAttr(est.tenRupeeNotePhoto || "")}" alt="₹10 Note Preview" class="${est.tenRupeeNotePhoto ? "" : "hidden"} h-24 mx-auto object-contain rounded-xl border border-[#D6C7B5] bg-white p-1" />
-              <input type="hidden" id="custNotePhotoData_${escapeAttr(est.id)}" value="${escapeAttr(est.tenRupeeNotePhoto || "")}" />
+              <img id="custNotePhotoPreview_${escapeAttr(est.id)}" src="${escapeAttr(draftNotePhoto)}" alt="₹10 Note Preview" class="${draftNotePhoto ? "" : "hidden"} h-24 mx-auto object-contain rounded-xl border border-[#D6C7B5] bg-white p-1" />
+              <input type="hidden" id="custNotePhotoData_${escapeAttr(est.id)}" value="${escapeAttr(draftNotePhoto)}" />
             </div>
           `;
 
@@ -2589,7 +2768,8 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
                         <input
                           id="custRecvName_${escapeAttr(est.id)}"
                           type="text"
-                          value="${escapeAttr(est.receiverName || est.customerName || "")}"
+                          value="${escapeAttr(draftRecvName)}"
+                          oninput="window.onCustomerPaymentDraftChange('${escapeAttr(est.id)}')"
                           placeholder="Person receiving goods"
                           class="w-full px-3 py-2 rounded-xl border border-[#D6C7B5] bg-white font-bold outline-none focus:border-[#F59E0B]"
                         />
@@ -2600,7 +2780,8 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
                           id="custRecvPhone_${escapeAttr(est.id)}"
                           type="tel"
                           maxlength="10"
-                          value="${escapeAttr(est.receiverPhone || est.customerPhone || "")}"
+                          value="${escapeAttr(draftRecvPhone)}"
+                          oninput="window.onCustomerPaymentDraftChange('${escapeAttr(est.id)}')"
                           placeholder="10-digit mobile"
                           class="w-full px-3 py-2 rounded-xl border border-[#D6C7B5] bg-white font-bold outline-none focus:border-[#F59E0B]"
                         />
@@ -2618,9 +2799,10 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
                       <textarea
                         id="custAddr_${escapeAttr(est.id)}"
                         rows="2"
+                        oninput="window.onCustomerPaymentDraftChange('${escapeAttr(est.id)}')"
                         placeholder="${selectedMethod === DELIVERY_METHODS.PICKUP ? "e.g. Bike / Bolero pickup by 5 PM..." : "Enter full address, landmark or transport details..."}"
                         class="w-full px-3 py-2 rounded-xl border border-[#D6C7B5] font-medium outline-none focus:border-[#F59E0B]"
-                      >${escapeHtml(est.deliveryAddress || "")}</textarea>
+                      >${escapeHtml(draftAddr)}</textarea>
                     </div>
 
                     <div class="bg-[#FAF6F0] border-2 border-[#241711] rounded-2xl p-3 space-y-2">
@@ -2636,7 +2818,8 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
                         type="text"
                         maxlength="12"
                         inputmode="numeric"
-                        value="${escapeAttr(est.utrRef || "")}"
+                        value="${escapeAttr(draftUtr)}"
+                        oninput="window.onCustomerPaymentDraftChange('${escapeAttr(est.id)}')"
                         placeholder="Enter 12-digit UPI UTR (e.g. 601234567890)"
                         class="w-full px-3 py-2.5 rounded-xl border-2 border-[#D6C7B5] bg-white font-mono text-xs font-bold outline-none focus:border-[#F59E0B]"
                       />
@@ -2663,11 +2846,11 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
                         </button>
                       </div>
 
-                      <p id="custPaySsStatus_${escapeAttr(est.id)}" class="text-[11px] font-bold ${est.paymentProofPhoto ? "text-emerald-700" : "text-stone-500"} text-center">
-                        ${est.paymentProofPhoto ? "✓ Payment Screenshot / Photo Attached" : "Upload full UPI payment screenshot (OCR verified)"}
+                      <p id="custPaySsStatus_${escapeAttr(est.id)}" class="${escapeAttr(draftPaySsStatusClass)}">
+                        ${escapeHtml(draftPaySsStatusText)}
                       </p>
-                      <img id="custPaySsPreview_${escapeAttr(est.id)}" src="${escapeAttr(est.paymentProofPhoto || "")}" alt="Payment Screenshot Preview" class="${est.paymentProofPhoto ? "" : "hidden"} h-24 mx-auto object-contain rounded-xl border border-[#D6C7B5] bg-white p-1" />
-                      <input type="hidden" id="custPaySsData_${escapeAttr(est.id)}" value="${escapeAttr(est.paymentProofPhoto || "")}" />
+                      <img id="custPaySsPreview_${escapeAttr(est.id)}" src="${escapeAttr(draftPaySsPhoto)}" alt="Payment Screenshot Preview" class="${draftPaySsPhoto ? "" : "hidden"} h-24 mx-auto object-contain rounded-xl border border-[#D6C7B5] bg-white p-1" />
+                      <input type="hidden" id="custPaySsData_${escapeAttr(est.id)}" value="${escapeAttr(draftPaySsPhoto)}" />
                     </div>
 
                     ${noteBlockHtml}
@@ -2794,13 +2977,14 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         return;
       }
 
-      const method = document.getElementById(`custDelivMethod_${estId}`)?.value || DELIVERY_METHODS.PICKUP;
-      const recvName = document.getElementById(`custRecvName_${estId}`)?.value.trim() || "";
-      const recvPhone = normalizePhone10(document.getElementById(`custRecvPhone_${estId}`)?.value || "");
-      const addr = document.getElementById(`custAddr_${estId}`)?.value.trim() || "";
-      const utrRaw = document.getElementById(`custUtr_${estId}`)?.value.trim() || "";
+      const draft = getCustomerPaymentDraft(estId);
+      const method = document.getElementById(`custDelivMethod_${estId}`)?.value || draft.deliveryMethod || DELIVERY_METHODS.PICKUP;
+      const recvName = (document.getElementById(`custRecvName_${estId}`)?.value ?? draft.receiverName ?? "").trim();
+      const recvPhone = normalizePhone10(document.getElementById(`custRecvPhone_${estId}`)?.value ?? draft.receiverPhone ?? "");
+      const addr = (document.getElementById(`custAddr_${estId}`)?.value ?? draft.deliveryAddress ?? "").trim();
+      const utrRaw = (document.getElementById(`custUtr_${estId}`)?.value ?? draft.utrRef ?? "").trim();
       const utrClean = utrRaw.replace(/[^a-zA-Z0-9]/g, "");
-      const paySsData = document.getElementById(`custPaySsData_${estId}`)?.value || est.paymentProofPhoto || "";
+      const paySsData = document.getElementById(`custPaySsData_${estId}`)?.value || draft.paymentProofPhoto || est.paymentProofPhoto || "";
       const requiresNote = method === DELIVERY_METHODS.PICKUP || method === DELIVERY_METHODS.LOCAL;
       const alreadyLocked = Boolean(est.tenRupeeNoteLocked && est.tenRupeeNoteNo && !est.noteRefillAllowed);
 
@@ -2849,9 +3033,9 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       let finalNotePhoto = est.tenRupeeNotePhoto || "";
 
       if (requiresNote && !alreadyLocked) {
-        const rawNote = document.getElementById(`custNoteNo_${estId}`)?.value || "";
+        const rawNote = document.getElementById(`custNoteNo_${estId}`)?.value ?? draft.tenRupeeNoteNo ?? "";
         const normNote = normalizeTenRupeeNote(rawNote);
-        const photoData = document.getElementById(`custNotePhotoData_${estId}`)?.value || "";
+        const photoData = document.getElementById(`custNotePhotoData_${estId}`)?.value || draft.tenRupeeNotePhoto || "";
 
         if (normNote.length < 6) {
           showToast("Please enter valid ₹10 Note Serial No. (e.g. 45K 123456).", "⚠️");
@@ -2872,6 +3056,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         finalNotePhoto = photoData;
       }
 
+      const prevSnapshot = Object.assign({}, list[idx]);
       list[idx].stage = "CONFIRMED_PAID";
       list[idx].bankAccountVerified = Boolean(est.bankAccountVerified);
       list[idx].deliveryMethod = method;
@@ -2887,9 +3072,33 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         list[idx].noteRefillAllowed = false;
       }
       list[idx].paidAmount = list[idx].grandTotal;
-      saveEnquiriesList(list, estId);
+
+      showToast("Submitting payment proof to Cloud...", "⏳");
+      const savePromise = saveEnquiriesList(list, estId);
+      const savedOk = await Promise.race([
+        savePromise,
+        new Promise((resolve) => setTimeout(() => resolve("timeout"), 12000))
+      ]);
+
+      if (savedOk === false) {
+        list[idx] = prevSnapshot;
+        persistEnquiriesCache(list);
+        updateEnquiryBadges();
+        updateCustomerEstimateBadges();
+        renderCustomerEstimatesPage();
+        const reason = (typeof GhwsFirebaseSync !== "undefined" && typeof GhwsFirebaseSync.getLastError === "function" && GhwsFirebaseSync.getLastError())
+          || "Could not save payment proof to Cloud. Your form details are kept safe — please retry.";
+        showToast(reason, "🚫");
+        return;
+      }
+
+      clearCustomerPaymentDraft(estId);
       renderCustomerEstimatesPage();
-      showToast("Payment proof & delivery details submitted! Store will verify Bank A/C shortly.", "✅");
+      if (savedOk === true) {
+        showToast("Payment proof & delivery details submitted! Store will verify Bank A/C shortly.", "✅");
+      } else {
+        showToast("Saved locally — syncing payment proof to Cloud in background.", "⏳");
+      }
     };
 
     function applyOwnerModalCapturedPhoto(purpose, dataUrl, sourceLabel) {
@@ -3872,7 +4081,11 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         updateEnquiryBadges();
         updateCustomerEstimateBadges();
         if (activeBottomNav === "enquiries") renderEnquiriesPage();
-        if (activeBottomNav === "estimates") renderCustomerEstimatesPage();
+        if (activeBottomNav === "estimates") {
+          if (!(typeof window.isUserEditingCustomerPaymentForm === "function" && window.isUserEditingCustomerPaymentForm())) {
+            renderCustomerEstimatesPage();
+          }
+        }
       }
     });
 
