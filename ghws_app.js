@@ -371,24 +371,20 @@
             try {
               const natW = img.naturalWidth || 720;
               const natH = img.naturalHeight || 720;
-              const targetW = Math.max(720, Math.min(1080, natW));
-              const photoPad = Math.round(targetW * 0.025);
-              const innerW = targetW - photoPad * 2;
-              const scale = innerW / natW;
-              const photoH = Math.min(1280, Math.max(360, Math.round(natH * scale + photoPad * 2)));
-              const drawScale = Math.min((targetW - photoPad * 2) / natW, (photoH - photoPad * 2) / natH);
-              const drawW = Math.round(natW * drawScale);
-              const drawH = Math.round(natH * drawScale);
-              const drawX = Math.round((targetW - drawW) / 2);
-              const drawY = Math.round((photoH - drawH) / 2);
+              // Exact 1:1 square canvas so WhatsApp chat bubble thumbnail never crops the bottom caption strip
+              const targetW = 900;
+              const targetH = 900;
 
-              const padX = Math.round(targetW * 0.045);
-              const padY = Math.round(targetW * 0.03);
+              const padX = 40;
+              const padY = 22;
               const maxTextW = targetW - padX * 2;
-              const accentH = Math.max(5, Math.round(targetW * 0.008));
-              const metaSize = Math.round(targetW * 0.033);
-              const nameSize = Math.round(targetW * 0.036);
-              const brandSize = Math.round(targetW * 0.024);
+              const accentH = 6;
+              const metaSize = 26;
+              const nameSize = 30;
+              const brandSize = 20;
+
+              const cleanTitle = (typeof cleanDisplayTitle === "function" ? cleanDisplayTitle(p?.n) : String(p?.n || "").trim()) || "Hardware Item";
+              const cleanBrand = typeof cleanDisplayBrand === "function" ? cleanDisplayBrand(p?.b) : String(p?.b || "").trim();
 
               const measureCanvas = document.createElement("canvas");
               const mCtx = measureCanvas.getContext("2d");
@@ -397,18 +393,26 @@
                 return;
               }
               mCtx.font = `800 ${nameSize}px Inter, Arial, sans-serif`;
-              const nameLines = wrapCanvasTextLines(mCtx, p?.n || "Hardware Item", maxTextW, 2);
+              const nameLines = wrapCanvasTextLines(mCtx, cleanTitle, maxTextW, 2);
 
-              const metaLineH = Math.round(metaSize * 1.35);
-              const nameLineH = Math.round(nameSize * 1.28);
-              const brandLineH = Math.round(brandSize * 1.35);
-              const gapTop = Math.round(targetW * 0.01);
-              const gapBot = Math.round(targetW * 0.014);
+              const metaLineH = Math.round(metaSize * 1.28);
+              const nameLineH = Math.round(nameSize * 1.24);
+              const brandLineH = Math.round(brandSize * 1.28);
+              const gapTop = 6;
+              const gapBot = 10;
               const stripH = accentH + padY + metaLineH + gapTop + nameLines.length * nameLineH + gapBot + brandLineH + padY;
+              const photoH = targetH - stripH;
+
+              const photoPad = 24;
+              const drawScale = Math.min((targetW - photoPad * 2) / natW, (photoH - photoPad * 2) / natH);
+              const drawW = Math.round(natW * drawScale);
+              const drawH = Math.round(natH * drawScale);
+              const drawX = Math.round((targetW - drawW) / 2);
+              const drawY = Math.round((photoH - drawH) / 2);
 
               const canvas = document.createElement("canvas");
               canvas.width = targetW;
-              canvas.height = photoH + stripH;
+              canvas.height = targetH;
               const ctx = canvas.getContext("2d");
               if (!ctx) {
                 resolve(null);
@@ -420,7 +424,7 @@
               ctx.fillRect(0, 0, targetW, photoH);
               ctx.drawImage(img, drawX, drawY, drawW, drawH);
 
-              // Amber divider accent + dark espresso info bar
+              // Amber divider accent + dark espresso info bar inside square safe zone
               ctx.fillStyle = "#F59E0B";
               ctx.fillRect(0, photoH, targetW, accentH);
               ctx.fillStyle = "#241711";
@@ -430,9 +434,8 @@
               ctx.textBaseline = "top";
               ctx.textAlign = "left";
 
-              const idText = p?.id ? `#${String(p.id).trim()}` : "";
-              const brandText = String(p?.b || "").trim();
-              const metaText = [idText, brandText].filter(Boolean).join("  •  ") || "Guru Hardware Store";
+              const idText = p?.id ? `ITEM #${String(p.id).trim()}` : "";
+              const metaText = [idText, cleanBrand.toUpperCase()].filter(Boolean).join("  •  ") || "GURU HARDWARE STORE";
               ctx.fillStyle = "#FBBF24";
               ctx.font = `900 ${metaSize}px Inter, Arial, sans-serif`;
               ctx.fillText(metaText, padX, cursorY, maxTextW);
@@ -480,8 +483,11 @@
       if (!p) return;
       const rawItemId = String(p.id || "").trim();
       const itemUrl = buildProductDeepLinkUrl(rawItemId);
+      const waTitle = (typeof sanitizeWaText === "function" ? sanitizeWaText(p.n) : String(p.n || "").replace(/[*_~`]+/g, "").trim()) || "Hardware Item";
+      const cleanBrand = typeof cleanDisplayBrand === "function" ? cleanDisplayBrand(p.b) : String(p.b || "").trim();
+      const waBrand = cleanBrand ? (typeof sanitizeWaText === "function" ? sanitizeWaText(cleanBrand) : cleanBrand.replace(/[*_~`]+/g, "").trim()) : "";
       const lines = [
-        `*${p.n || "Hardware Item"}${p.b ? " (" + p.b + ")" : ""}*`,
+        `*${waTitle}${waBrand ? " (" + waBrand + ")" : ""}*`,
         ...(rawItemId ? [`Item #${rawItemId}`] : []),
         GHWS_DIV_DARK,
         itemUrl,
@@ -520,7 +526,7 @@
           if (file && navigator.canShare({ files: [file] })) {
             await navigator.share({
               files: [file],
-              title: `${p.n || "Product"} — Guru Hardware Store`,
+              title: `${waTitle} — Guru Hardware Store`,
               text: caption
             });
             showToast(`Photo labeled${rawItemId ? " with #" + rawItemId : ""}! Caption & links copied to paste if needed.`, "📲");
@@ -563,9 +569,12 @@
       activeLightboxIdx = filteredIdx;
       lightboxScale = 1;
       applyLightboxTransform();
-      document.getElementById("lightboxHeaderTitle").textContent = `#${p.id} • ${p.n}`;
+      const cleanBrand = typeof cleanDisplayBrand === "function" ? cleanDisplayBrand(p.b) : String(p.b || "").trim();
+      const cleanTitle = (typeof cleanDisplayTitle === "function" ? cleanDisplayTitle(p.n) : String(p.n || "").trim()) || "Hardware Item";
+      document.getElementById("lightboxHeaderTitle").textContent = `#${p.id} • ${cleanTitle}`;
       document.getElementById("qrFullPreviewImg").src = p.p;
-      document.getElementById("lightboxFooterCaption").textContent = `${p.b} • ${p.c} (Item #${p.id}) • Double-tap or use + / − to zoom`;
+      const metaPrefix = [cleanBrand, p.c].filter(Boolean).join(" • ");
+      document.getElementById("lightboxFooterCaption").textContent = `${metaPrefix ? metaPrefix + " " : ""}(Item #${p.id}) • Tap green Share button below to send with #ID & link`;
       document.getElementById("btnLightboxPrev").classList.remove("hidden");
       document.getElementById("btnLightboxNext").classList.remove("hidden");
       const shareBtn = document.getElementById("btnLightboxShareWa");
@@ -680,17 +689,21 @@
             </button>
           `;
 
+        const displayBrand = typeof cleanDisplayBrand === "function" ? cleanDisplayBrand(p.b) : String(p.b || "").trim();
+        const displayTitle = (typeof cleanDisplayTitle === "function" ? cleanDisplayTitle(p.n) : String(p.n || "").trim()) || "Hardware Item";
+        const placeholderTag = displayBrand || (isOwnerMode && p.b ? String(p.b).trim() : (p.c ? `CAT ${p.c}` : "GHWS"));
+
         const thumbHtml = p.p
-          ? `<img src="${escapeAttr(p.p)}" alt="${escapeAttr(p.n)}" loading="lazy"
+          ? `<img src="${escapeAttr(p.p)}" alt="${escapeAttr(displayTitle)}" loading="lazy"
                onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
                class="prod-thumb object-contain p-1.5 shrink-0" />
              <div style="display:none" class="prod-thumb bg-[#FAF6F0] flex-col items-center justify-center text-center p-1.5 shrink-0">
                <span class="text-2xl">🧰</span>
-               <span class="text-[9px] font-black uppercase text-stone-500 truncate w-full mt-1">${escapeHtml(p.b)}</span>
+               <span class="text-[9px] font-black uppercase text-stone-500 truncate w-full mt-1">${escapeHtml(placeholderTag)}</span>
              </div>`
           : `<div class="prod-thumb bg-[#FAF6F0] flex flex-col items-center justify-center text-center p-1.5 shrink-0">
                <span class="text-2xl">🧰</span>
-               <span class="text-[9px] font-black uppercase text-stone-500 truncate w-full mt-1">${escapeHtml(p.b)}</span>
+               <span class="text-[9px] font-black uppercase text-stone-500 truncate w-full mt-1">${escapeHtml(placeholderTag)}</span>
              </div>`;
 
         const ownerRateSection = isOwnerMode
@@ -735,7 +748,7 @@
               <div class="flex-1 min-w-0">
                 <div class="flex items-center justify-between gap-1.5 mb-0.5">
                   <span class="bg-[#FEF3C7] text-[#241711] text-[9px] font-black uppercase px-2 py-0.5 rounded-md truncate">
-                    ${escapeHtml(p.b)}
+                    ${escapeHtml(displayBrand || (p.c ? `Cat ${p.c}` : "Guru Hardware"))}
                   </span>
                   <span class="text-[10px] font-mono font-bold text-stone-500 shrink-0">#${escapeHtml(p.id)}</span>
                 </div>
@@ -743,7 +756,7 @@
                   onclick="${isOwnerMode ? `window.openOwnerProductDetail(${idx})` : `window.openCustomerProductPreview(${idx})`}"
                   class="text-xs sm:text-sm font-black text-[#1C1410] leading-snug cursor-pointer hover:text-[#B45309]"
                 >
-                  ${escapeHtml(p.n)}
+                  ${escapeHtml(displayTitle)}
                 </h3>
                 ${cleanDesc ? `<p class="text-[11px] text-stone-500 mt-0.5 line-clamp-2">${escapeHtml(cleanDesc)}</p>` : ""}
                 <div class="mt-2.5 flex items-center justify-between gap-2 flex-wrap">
@@ -765,6 +778,9 @@
       const p = filteredProducts[filteredIdx];
       if (!p) return;
       const cleanDesc = sanitizeCleanDescription(p.desc, p.n);
+      const displayBrand = typeof cleanDisplayBrand === "function" ? cleanDisplayBrand(p.b) : String(p.b || "").trim();
+      const displayTitle = (typeof cleanDisplayTitle === "function" ? cleanDisplayTitle(p.n) : String(p.n || "").trim()) || "Hardware Item";
+      const modalBadge = [displayBrand, p.c ? `Cat ${p.c}` : ""].filter(Boolean).join(" • ") || "Guru Hardware";
       const stockInfo = getProductStockState(p);
       const inCartQty = getCartItemQuantityForProduct(p);
 
@@ -779,12 +795,12 @@
         stockLineHtml = `<p class="text-xs font-black text-sky-700 pt-1">🚚 On the Way — Incoming stock. Add to Cart to pre-book your quote.</p>`;
       }
 
-      document.getElementById("custModalHeadTag").textContent = `${p.b} • #${p.id}`;
+      document.getElementById("custModalHeadTag").textContent = `${displayBrand ? displayBrand + " • " : ""}#${p.id}`;
       document.getElementById("customerProductModalBody").innerHTML = `
-        ${p.p ? `<img src="${escapeAttr(p.p)}" alt="${escapeAttr(p.n)}" onclick="window.closeCustomerProductModal(); window.openProductPhotoZoom(${filteredIdx});" class="w-full max-h-56 object-contain bg-white rounded-2xl p-2 border border-[#E7DDD0] cursor-pointer" />` : ""}
+        ${p.p ? `<img src="${escapeAttr(p.p)}" alt="${escapeAttr(displayTitle)}" onclick="window.closeCustomerProductModal(); window.openProductPhotoZoom(${filteredIdx});" class="w-full max-h-56 object-contain bg-white rounded-2xl p-2 border border-[#E7DDD0] cursor-pointer" />` : ""}
         <div class="bg-white rounded-2xl p-3.5 border border-[#E7DDD0] space-y-1.5">
-          <span class="inline-block bg-[#FEF3C7] text-[#241711] text-[10px] font-black uppercase px-2 py-0.5 rounded">${escapeHtml(p.b)} • ${escapeHtml(p.c)}</span>
-          <h3 class="text-sm sm:text-base font-black text-[#1C1410]">${escapeHtml(p.n)}</h3>
+          <span class="inline-block bg-[#FEF3C7] text-[#241711] text-[10px] font-black uppercase px-2 py-0.5 rounded">${escapeHtml(modalBadge)}</span>
+          <h3 class="text-sm sm:text-base font-black text-[#1C1410]">${escapeHtml(displayTitle)}</h3>
           ${cleanDesc ? `<p class="text-xs text-stone-600">${escapeHtml(cleanDesc)}</p>` : ""}
           ${p.v ? `<div class="pt-1"><a href="${escapeAttr(p.v)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-black px-3 py-1.5 rounded-xl shadow-xs no-underline"><span>▶</span><span>Watch Product Demo Video</span></a></div>` : ""}
           ${stockLineHtml}
@@ -1726,7 +1742,9 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       cart.forEach((it, idx) => {
         const qtyVal = Number(it.qty) || 1;
         const unitStr = it.unit ? ` ${it.unit}` : "";
-        itemLines.push(`${idx + 1}. ${it.name}${it.brand ? " (" + it.brand + ")" : ""} [#${it.id}]`);
+        const safeName = typeof sanitizeWaText === "function" ? sanitizeWaText(it.name) : String(it.name || "");
+        const safeBrand = typeof cleanDisplayBrand === "function" ? cleanDisplayBrand(it.brand) : String(it.brand || "");
+        itemLines.push(`${idx + 1}. ${safeName}${safeBrand ? " (" + safeBrand + ")" : ""} [#${it.id}]`);
         itemLines.push(`   Qty: ${qtyVal}${unitStr}`);
         itemLines.push("");
       });
@@ -2207,7 +2225,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         GHWS_DIV_LIGHT,
         "",
         ...items.flatMap((it, i) => [
-          `${i + 1}. ${it.name}`,
+          `${i + 1}. ${typeof sanitizeWaText === "function" ? sanitizeWaText(it.name) : it.name}`,
           `   ${it.qty} × ₹ ${it.rate.toLocaleString("en-IN")} = ₹ ${it.amount.toLocaleString("en-IN")}`,
           ""
         ]),
@@ -3096,8 +3114,9 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         const qtyVal = Number(it.qty) || 0;
         const rateVal = Number(it.rate) || 0;
         const lineAmt = qtyVal * rateVal;
+        const safeName = typeof sanitizeWaText === "function" ? sanitizeWaText(it.name) : String(it.name || "");
         return [
-          `${idx + 1}. ${it.name}`,
+          `${idx + 1}. ${safeName}`,
           `   ${qtyVal} × ₹ ${rateVal.toLocaleString("en-IN")} = ₹ ${lineAmt.toLocaleString("en-IN")}`,
           ""
         ];

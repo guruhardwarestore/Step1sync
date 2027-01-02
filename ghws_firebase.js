@@ -1037,19 +1037,48 @@ window.manualPushLocalToFirebase = function () {
     function sanitizeCleanDescription(desc, name) {
       const d = String(desc || "").trim();
       if (!d) return "";
-      const lower = d.toLowerCase();
+      const lower = d.toLowerCase().replace(/\s+/g, " ");
       if (
         lower.startsWith("=") ||
         lower.includes("image(") ||
         lower.includes("encodeurl(") ||
         lower.includes("api.qrserver.com") ||
         lower.startsWith("http://") ||
-        lower.startsWith("https://")
+        lower.startsWith("https://") ||
+        /^(fill\s+d[ei]scription|add\s+description|enter\s+description|description\s+here|n\/?a|-+|none|null|tbd)$/.test(lower)
       ) {
         return "";
       }
-      if (name && d.toLowerCase() === String(name).trim().toLowerCase()) return "";
+      if (name && lower === String(name).trim().toLowerCase().replace(/\s+/g, " ")) return "";
       return d;
+    }
+
+    function cleanDisplayBrand(brand) {
+      const b = String(brand || "").replace(/\s+/g, " ").trim();
+      if (!b) return "";
+      const upper = b.toUpperCase();
+      if (["FILL BRAND", "BRAND", "OTHER", "OTHERS", "N/A", "NA", "-", "--", "NONE", "NULL", "TBD"].includes(upper)) {
+        return "";
+      }
+      return b;
+    }
+
+    function cleanDisplayTitle(title) {
+      let s = String(title || "").replace(/\s+/g, " ").trim();
+      if (!s) return "";
+      // Turn dimension asterisks like 8*50 or 20MM * 70 into crisp multiplication sign
+      s = s.replace(/(\d\s*(?:mm|cm|m|inch|in|kg|g|ft)?)\s*\*\s*(\d)/gi, "$1×$2");
+      s = s.replace(/(\d)\s*\*\s*(\d)/g, "$1×$2");
+      // Remove stray trailing or standalone markdown asterisks from sheet typos
+      s = s.replace(/\s*\*+\s*$/g, "").replace(/\s+\*+\s+/g, " ").replace(/\*+/g, "");
+      return s.replace(/\s+/g, " ").trim();
+    }
+
+    function sanitizeWaText(val) {
+      return cleanDisplayTitle(val)
+        .replace(/[_~`]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
     }
 
 
