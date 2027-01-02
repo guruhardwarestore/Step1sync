@@ -141,7 +141,7 @@
     const GHWS_DIV_DARK = "━━━━━━━━━━━━━━";
     const GHWS_DIV_LIGHT = "──────────────";
     const GHWS_STORE_LINKS = {
-      app: "https://guruhardwarestore.github.io/Step1sync/",
+      app: "https://guruhardwarestore.github.io/online/",
       channel: "https://whatsapp.com/channel/0029VaIBqCs6BIEovCoMIY2w",
       youtube: "https://youtube.com/@guruhardwarestore",
       facebook: "https://www.facebook.com/share/1F9ycdonmQ/",
