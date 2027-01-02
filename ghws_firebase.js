@@ -1121,9 +1121,17 @@ window.manualPushLocalToFirebase = function () {
 
     function getStoreGeneralWhatsAppUrl() {
       const custName = (currentSession && currentSession.name && currentSession.name !== "Customer")
-        ? ` (${currentSession.name})`
-        : "";
-      const msg = `Hello Guru Hardware Store${custName}, I would like to enquire about hardware items & availability.`;
+        ? currentSession.name
+        : "Customer";
+      const custPhone = currentSession && currentSession.phone ? ` (+91 ${normalizePhone10(currentSession.phone) || currentSession.phone})` : "";
+      const msg = [
+        "Hello Guru Hardware Store,",
+        "",
+        "I have a query about hardware items & availability.",
+        "",
+        "──────────────",
+        `From : ${custName}${custPhone}`
+      ].join("\n");
       return `https://wa.me/${OWNER_WHATSAPP_WA}?text=${encodeURIComponent(msg)}`;
     }
 

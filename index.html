@@ -5,22 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Guru Hardware Store — Digital Catalogue &amp; Order App</title>
   <meta name="description" content="कैटलॉग देखें, कोटेशन मंगाएं, डिलीवरी ट्रैक करें।" />
-  <link rel="icon" type="image/jpeg" href="https://guruhardwarestore.github.io/ghws/logo.jpg" />
-  <link rel="apple-touch-icon" href="https://guruhardwarestore.github.io/ghws/logo.jpg" />
+  <link rel="icon" type="image/png" href="./logo_round.png?v=1" />
+  <link rel="apple-touch-icon" href="./logo_round.png?v=1" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Guru Hardware Store" />
   <meta property="og:url" content="https://guruhardwarestore.github.io/Step1sync/" />
   <meta property="og:title" content="Guru Hardware Store — Digital Catalogue &amp; Order App" />
   <meta property="og:description" content="कैटलॉग देखें, कोटेशन मंगाएं, डिलीवरी ट्रैक करें।" />
-  <meta property="og:image" content="https://guruhardwarestore.github.io/ghws/logo.jpg" />
-  <meta property="og:image:secure_url" content="https://guruhardwarestore.github.io/ghws/logo.jpg" />
+  <meta property="og:image" content="https://guruhardwarestore.github.io/Step1sync/logo_round.jpg?v=1" />
+  <meta property="og:image:secure_url" content="https://guruhardwarestore.github.io/Step1sync/logo_round.jpg?v=1" />
   <meta property="og:image:type" content="image/jpeg" />
   <meta property="og:image:width" content="720" />
   <meta property="og:image:height" content="720" />
   <meta name="twitter:card" content="summary" />
   <meta name="twitter:title" content="Guru Hardware Store — Digital Catalogue &amp; Order App" />
   <meta name="twitter:description" content="कैटलॉग देखें, कोटेशन मंगाएं, डिलीवरी ट्रैक करें।" />
-  <meta name="twitter:image" content="https://guruhardwarestore.github.io/ghws/logo.jpg" />
+  <meta name="twitter:image" content="https://guruhardwarestore.github.io/Step1sync/logo_round.jpg?v=1" />
   <!-- Client-side OCR Engine for Strict Estimate-QR Payment Screenshot Verification -->
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
@@ -29,7 +29,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-  <link rel="stylesheet" href="./styles.css?v=20270102d" />
+  <link rel="stylesheet" href="./styles.css?v=20270102e" />
   
 
 </head>
@@ -202,8 +202,8 @@
       <div class="max-w-3xl mx-auto px-3 py-2.5 space-y-2">
         <div class="flex items-start justify-between gap-2">
           <div class="flex items-center gap-2.5 min-w-0 pt-0.5">
-            <div class="w-11 h-11 rounded-xl bg-[#FFF236] border-2 border-[#F59E0B] overflow-hidden shrink-0 shadow-inner">
-              <img src="https://guruhardwarestore.github.io/ghws/logo.jpg" alt="GHWS" class="w-full h-full object-cover" />
+            <div class="w-11 h-11 rounded-full overflow-hidden shrink-0">
+              <img src="./logo_round.png?v=1" alt="GHWS" class="w-full h-full object-contain" />
             </div>
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 flex-wrap">
@@ -538,7 +538,7 @@
                 <strong>Action Needed</strong> (Pay / Re-Fill) stay on top (Newest → Oldest); <strong>Awaiting Quote / Completed</strong> move below • <strong>+91 <span id="custEstHeaderPhone"></span></strong>.
               </p>
             </div>
-            <span class="text-[10px] font-black bg-[#FAF6F0] border border-[#E7DDD0] text-stone-600 px-2 py-0.5 rounded-lg shrink-0">Tap card: E / C • v2d</span>
+            <span class="text-[10px] font-black bg-[#FAF6F0] border border-[#E7DDD0] text-stone-600 px-2 py-0.5 rounded-lg shrink-0">Tap card: E / C • v2e</span>
           </div>
 
           <div class="relative">
@@ -1054,6 +1054,14 @@
           <button id="btnLightboxNext" type="button" onclick="window.stepPhotoLightbox(1)" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-[#241711]/85 text-[#FBBF24] font-black text-sm flex items-center justify-center cursor-pointer">›</button>
         </div>
         <p id="lightboxFooterCaption" class="text-xs font-bold text-[#241711]">Double-tap or use + / − to zoom. Long-press image to save.</p>
+        <button
+          id="btnLightboxShareWa"
+          type="button"
+          onclick="window.shareActiveProductPhotoWa()"
+          class="hidden w-full py-2.5 px-4 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs shadow flex items-center justify-center gap-2 transition cursor-pointer"
+        >
+          <span>📲 Share Photo + Links (WA)</span>
+        </button>
       </div>
     </div>
   </div>
@@ -1600,16 +1608,16 @@
 
     </script>
 
-<script src="./ghws_utils.js?v=20270102d"></script>
+<script src="./ghws_utils.js?v=20270102e"></script>
 
-<script src="./ghws_firebase.js?v=20270102d"></script>
+<script src="./ghws_firebase.js?v=20270102e"></script>
 
-<script src="./ghws_auth.js?v=20270102d"></script>  
+<script src="./ghws_auth.js?v=20270102e"></script>  
 
         
-<script src="./ghws_sync.js?v=20270102d"></script>
+<script src="./ghws_sync.js?v=20270102e"></script>
   
- <script src="./ghws_app.js?v=20270102d"></script>
+ <script src="./ghws_app.js?v=20270102e"></script>
   
 
   

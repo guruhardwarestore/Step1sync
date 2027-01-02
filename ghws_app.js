@@ -138,10 +138,110 @@
       applyLightboxTransform();
     };
 
+    const GHWS_DIV_DARK = "━━━━━━━━━━━━━━";
+    const GHWS_DIV_LIGHT = "──────────────";
+    const GHWS_STORE_LINKS = {
+      app: "https://guruhardwarestore.github.io/Step1sync/",
+      channel: "https://whatsapp.com/channel/0029VaIBqCs6BIEovCoMIY2w",
+      youtube: "https://youtube.com/@guruhardwarestore",
+      facebook: "https://www.facebook.com/share/1F9ycdonmQ/",
+      instagram: "https://www.instagram.com/guru_hardware_store",
+      catalogue: "https://wa.me/c/919430193770",
+      maps: "https://maps.app.goo.gl/EyGaHwM16yP9JYBq9",
+      helpline: "+91 9430193770"
+    };
+
+    function buildStoreFollowLinksLines(subtitle = "") {
+      const lines = ["*FOLLOW & VISIT US*"];
+      if (subtitle) lines.push(subtitle);
+      lines.push(
+        "",
+        `📢 Channel   : ${GHWS_STORE_LINKS.channel}`,
+        `▶️ YouTube   : ${GHWS_STORE_LINKS.youtube}`,
+        `📘 Facebook  : ${GHWS_STORE_LINKS.facebook}`,
+        `📸 Instagram : ${GHWS_STORE_LINKS.instagram}`,
+        `🛍️ Catalogue : ${GHWS_STORE_LINKS.catalogue}`,
+        `📍 Location  : ${GHWS_STORE_LINKS.maps}`
+      );
+      return lines;
+    }
+
+    function buildStoreCompactLinksLines() {
+      return [
+        `📢 Channel  : ${GHWS_STORE_LINKS.channel}`,
+        `📍 Location : ${GHWS_STORE_LINKS.maps}`
+      ];
+    }
+
+    function dataUrlToShareFile(dataUrl, filename) {
+      const parts = String(dataUrl || "").split(",");
+      if (parts.length < 2) return null;
+      const mimeMatch = parts[0].match(/data:([^;]+);/);
+      const mime = (mimeMatch && mimeMatch[1]) || "image/jpeg";
+      const bin = atob(parts[1]);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new File([bytes], filename, { type: mime });
+    }
+
+    window.shareActiveProductPhotoWa = async function () {
+      const p = filteredProducts[activeLightboxIdx];
+      if (!p) return;
+      const lines = [
+        `*${p.n || "Hardware Item"}${p.b ? " (" + p.b + ")" : ""}*`,
+        `Item #${p.id || ""}`,
+        GHWS_DIV_DARK,
+        "Full Catalogue & Order App:",
+        GHWS_STORE_LINKS.app
+      ];
+      if (p.v) lines.push(`▶️ Demo Video: ${p.v}`);
+      lines.push(
+        GHWS_DIV_LIGHT,
+        "",
+        ...buildStoreFollowLinksLines(),
+        GHWS_DIV_DARK,
+        `Helpline : ${GHWS_STORE_LINKS.helpline}`
+      );
+      const caption = lines.join("\n");
+
+      try {
+        if (navigator.share && navigator.canShare && p.p) {
+          let file = null;
+          if (String(p.p).startsWith("data:")) {
+            file = dataUrlToShareFile(p.p, `GHWS_${String(p.id || "item").replace(/[^a-zA-Z0-9_-]/g, "_")}.jpg`);
+          } else {
+            const resp = await fetch(p.p);
+            if (resp.ok) {
+              const blob = await resp.blob();
+              const ext = blob.type === "image/png" ? "png" : "jpg";
+              file = new File([blob], `GHWS_${String(p.id || "item").replace(/[^a-zA-Z0-9_-]/g, "_")}.${ext}`, { type: blob.type || "image/jpeg" });
+            }
+          }
+          if (file && navigator.canShare({ files: [file] })) {
+            await navigator.share({
+              files: [file],
+              title: `${p.n || "Product"} — Guru Hardware Store`,
+              text: caption
+            });
+            showToast("Photo shared with store links!", "📲");
+            return;
+          }
+        }
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+        console.warn("[GHWS] Native photo share fallback:", err);
+      }
+
+      launchDirectWhatsAppUrl(`https://wa.me/?text=${encodeURIComponent(caption)}`);
+      showToast("Opened WhatsApp with product details & links!", "📲");
+    };
+
     window.closePhotoLightbox = function () {
       activeLightboxIdx = -1;
       lightboxScale = 1;
       applyLightboxTransform();
+      const shareBtn = document.getElementById("btnLightboxShareWa");
+      if (shareBtn) shareBtn.classList.add("hidden");
       document.getElementById("qrFullPreviewModal").classList.add("hidden");
     };
 
@@ -168,6 +268,8 @@
       document.getElementById("lightboxFooterCaption").textContent = `${p.b} • ${p.c} (Item #${p.id}) • Double-tap or use + / − to zoom`;
       document.getElementById("btnLightboxPrev").classList.remove("hidden");
       document.getElementById("btnLightboxNext").classList.remove("hidden");
+      const shareBtn = document.getElementById("btnLightboxShareWa");
+      if (shareBtn) shareBtn.classList.remove("hidden");
       document.getElementById("qrFullPreviewModal").classList.remove("hidden");
     };
 
@@ -1306,38 +1408,36 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       const totalQty = cart.reduce((sum, it) => sum + (Number(it.qty) || 1), 0);
 
       const headerLines = [
-        "NEW QUOTATION REQUEST 📋",
-        "────────────────────────",
-        `Enquiry ID   : ${enqId}`,
-        `Date & Time  : ${nowStr}`,
-        `From         : ${cName} (+91 ${cPhone})`
+        "*NEW QUOTE REQUEST*",
+        GHWS_DIV_DARK,
+        `ID   : ${enqId}`,
+        `From : ${cName} (+91 ${cPhone})`,
+        `Date : ${nowStr}`
       ];
-      if (cNote) headerLines.push(`Note         : ${cNote}`);
+      if (cNote) headerLines.push(`Note : ${cNote}`);
       headerLines.push(
-        "────────────────────────",
+        GHWS_DIV_LIGHT,
         "",
-        "",
-        "🛒 Requested Items :",
+        "*ITEMS REQUESTED*",
         ""
       );
 
       const itemLines = [];
       cart.forEach((it, idx) => {
         const qtyVal = Number(it.qty) || 1;
-        itemLines.push(`${idx + 1}. [#${it.id}] ${it.name} (${it.brand})`);
-        itemLines.push(`   Qty ────────── ${qtyVal}`);
+        const unitStr = it.unit ? ` ${it.unit}` : "";
+        itemLines.push(`${idx + 1}. ${it.name}${it.brand ? " (" + it.brand + ")" : ""} [#${it.id}]`);
+        itemLines.push(`   Qty: ${qtyVal}${unitStr}`);
         itemLines.push("");
       });
 
       const footerLines = [
+        GHWS_DIV_LIGHT,
+        `Total Items : ${totalItems} | Total Qty : ${totalQty}`,
         "",
-        `Total Items  : ${totalItems}`,
-        `Total Qty    : ${totalQty}`,
-        "",
-        "",
-        "━━━━━━━━━━━━━━━━",
-        "📲 Please review & send the official quotation in the app.",
-        "━━━━━━━━━━━━━━━━"
+        GHWS_DIV_DARK,
+        "Please share quote in the app.",
+        GHWS_DIV_DARK
       ];
 
       const fullQuotationMsg = [...headerLines, ...itemLines, ...footerLines].join("\n");
@@ -1556,25 +1656,51 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       const phone10 = normalizePhone10(enq.customerPhone);
       const phoneDisplay = phone10 ? `(+91 ${phone10})` : "(+91 XXXXXXXXXX)";
       const noteDisplay = String(enq.tenRupeeNoteNo || "").trim();
+      const utrDisplay = String(enq.utrRef || "").trim();
+      const paidFormatted = Number(paidAmt || enq.paidAmount || enq.grandTotal || 0).toLocaleString("en-IN");
 
       const lines = [
-        "GURU HARDWARE STORE",
-        "PAYMENT RECEIVED ✅ • DELIVERY PENDING 📦",
-        "────────────────────────",
-        `Order / Ref  : ${enq.id}`,
-        `Customer     : ${enq.customerName || "Customer"} ${phoneDisplay}`,
-        `Paid Amount  : ₹${Number(paidAmt || enq.paidAmount || enq.grandTotal || 0).toLocaleString("en-IN")} (Verified in A/C)`,
-        `Verified At  : ${nowStr}`,
-        "Status       : Payment Received • Delivery Pending",
-        "────────────────────────",
-        "",
-        noteDisplay
-          ? `💵 Delivery OTP Token :\nCollect your delivery from shop counter or local delivery by handing over your registered ₹10 currency note bearing serial number:\n\n👉 ${noteDisplay}`
-          : `📦 Delivery Status :\nYour payment has been verified in our account. Your order is ready for dispatch / counter pickup.`,
-        "",
-        "📌 Freight Term : Transporting / freight expenses are borne by the customer.",
-        "📞 Store Helpline : +91 9430193770"
+        "*GURU HARDWARE STORE*",
+        "*PAYMENT RECEIVED* ✅",
+        GHWS_DIV_DARK,
+        `Order : ${enq.id}`,
+        `Paid  : *₹${paidFormatted}* (Verified in A/C)`,
+        `Name  : ${enq.customerName || "Customer"} ${phoneDisplay}`
       ];
+      if (utrDisplay) lines.push(`UTR   : ${utrDisplay}`);
+      lines.push(
+        `Date  : ${nowStr}`,
+        "",
+        "Track Order:",
+        GHWS_STORE_LINKS.app,
+        GHWS_DIV_LIGHT,
+        ""
+      );
+
+      if (noteDisplay) {
+        lines.push(
+          "*DELIVERY OTP*",
+          "",
+          "Hand over this exact ₹10 note at",
+          "pickup / local delivery:",
+          "",
+          `👉 *${noteDisplay}*`
+        );
+      } else {
+        lines.push(
+          "*DISPATCH STATUS*",
+          "",
+          "Your order is being packed for dispatch."
+        );
+      }
+
+      lines.push(
+        "",
+        "Freight borne by customer.",
+        GHWS_DIV_DARK,
+        `Helpline : ${GHWS_STORE_LINKS.helpline}`,
+        GHWS_DIV_DARK
+      );
       return lines.join("\n");
     }
 
@@ -1588,36 +1714,50 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
     }
 
     function buildFormattedDeliveryDoneMessage(enq, nowStr, receiver, noteDisplay) {
-      const phone10 = normalizePhone10(enq.customerPhone);
-      const phoneDisplay = phone10 ? `(+91 ${phone10})` : "(+91 XXXXXXXXXX)";
+      const method = enq.deliveryMethod || DELIVERY_METHODS.PICKUP;
+      const isTransport = method === DELIVERY_METHODS.TRANSPORT || Boolean(enq.dispatchLrNo && !enq.tenRupeeNoteNo);
       const cleanNote = String(noteDisplay || enq.tenRupeeNoteNo || "Verified").trim();
 
       const lines = [
-        "GURU HARDWARE STORE",
-        "DELIVERY DONE ✅",
-        "────────────────────────",
-        `Order / Ref  : ${enq.id}`,
-        `Customer     : ${enq.customerName || "Customer"} ${phoneDisplay}`,
-        "Status       : Delivered & Handed Over",
-        "────────────────────────",
-        "",
-        "",
-        "📦 Handover & Verification Summary :",
-        "",
-        `Delivery Method : ${enq.deliveryMethod || DELIVERY_METHODS.PICKUP}`,
-        "",
-        `Date & Time     : ${nowStr}`,
-        "",
-        `Handed Over To  : ${receiver}`,
-        "",
-        `₹10 Note / LR   : ${cleanNote} (Verified & Closed)`,
-        "",
-        "",
-        "━━━━━━━━━━━━━━━━",
-        "Thank you for shopping with Guru Hardware Store!",
-        "📞 Store Helpline : +91 9430193770",
-        "━━━━━━━━━━━━━━━━"
+        "*GURU HARDWARE STORE*",
+        isTransport ? "*DISPATCHED* 🚛" : "*DELIVERED* ✅",
+        GHWS_DIV_DARK,
+        `Order : ${enq.id}`,
+        `Name  : ${enq.customerName || "Customer"}`,
+        GHWS_DIV_LIGHT,
+        ""
       ];
+
+      if (isTransport) {
+        const transportName = String(enq.dispatchTransportName || receiver || "Transport").trim();
+        const lrNo = String(enq.dispatchLrNo || cleanNote || "").trim();
+        lines.push(
+          `Transport  : ${transportName}`,
+          `LR / Bilty : *${lrNo}*`,
+          `Date       : ${nowStr}`,
+          "Freight    : To Pay (borne by customer)",
+          "Receipt photo is available in the app."
+        );
+      } else {
+        lines.push(
+          `Mode      : ${method}`,
+          `Handed To : ${receiver}`,
+          `Date      : ${nowStr}`,
+          `Note OTP  : ${cleanNote} (Verified)`
+        );
+      }
+
+      lines.push(
+        "",
+        "Thank you for shopping with us!",
+        "",
+        "View Order in App:",
+        GHWS_STORE_LINKS.app,
+        GHWS_DIV_DARK,
+        ...buildStoreFollowLinksLines(),
+        GHWS_DIV_DARK,
+        `Helpline : ${GHWS_STORE_LINKS.helpline}`
+      );
       return lines.join("\n");
     }
 
@@ -1676,23 +1816,37 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       });
 
       const textLines = [
-        `*GURU HARDWARE STORE (GHWS) — BILL*`,
-        `Date: ${dateStr}`,
-        `Party: ${partyName}${partyPhone ? " (+91 " + partyPhone + ")" : ""}`,
-        `Delivery Mode: ${deliveryMethod}`,
-        utr ? `UPI UTR / Ref: ${utr}` : "",
-        noteNo ? `₹10 Note OTP Collected: ${noteNo}` : "",
-        receiver ? `Handover: ${receiver} (${handoverAt})` : `Handover Time: ${handoverAt}`,
-        ``,
-        ...items.map((it, i) => `${i + 1}. ${it.name} (${it.qty} × ₹${it.rate}) = ₹${it.amount.toLocaleString("en-IN")}`),
-        ``,
-        `Subtotal: ₹${subtotal.toLocaleString("en-IN")}`,
-        transportCharge > 0 ? `Transport Charge: +₹${transportCharge.toLocaleString("en-IN")}` : "",
-        discount > 0 ? `Discount: -₹${discount.toLocaleString("en-IN")}` : "",
-        `*Net Total: ₹${netTotal.toLocaleString("en-IN")}*`,
-        `Paid: ₹${paid.toLocaleString("en-IN")} | Due: ₹${due.toLocaleString("en-IN")}`,
-        `Note: Transporting / freight expenses are borne by the customer.`
-      ].filter(Boolean);
+        "*GURU HARDWARE STORE*",
+        "*BILL*",
+        GHWS_DIV_DARK,
+        `Date  : ${dateStr}`,
+        `Party : ${partyName}${partyPhone ? " (+91 " + partyPhone + ")" : ""}`,
+        `Mode  : ${deliveryMethod}`,
+        utr ? `UTR   : ${utr}` : "",
+        noteNo ? `Note  : ${noteNo}` : "",
+        receiver ? `Handover : ${receiver} (${handoverAt})` : `Time  : ${handoverAt}`,
+        GHWS_DIV_LIGHT,
+        "",
+        ...items.flatMap((it, i) => [
+          `${i + 1}. ${it.name}`,
+          `   ${it.qty} × ₹${it.rate.toLocaleString("en-IN")} = ₹${it.amount.toLocaleString("en-IN")}`,
+          ""
+        ]),
+        transportCharge > 0 ? `Transport : ₹${transportCharge.toLocaleString("en-IN")}` : "",
+        discount > 0 ? `Discount  : -₹${discount.toLocaleString("en-IN")}` : "",
+        GHWS_DIV_DARK,
+        `*NET TOTAL : ₹${netTotal.toLocaleString("en-IN")}*`,
+        `Paid : ₹${paid.toLocaleString("en-IN")} | Due : ₹${due.toLocaleString("en-IN")}`,
+        GHWS_DIV_LIGHT,
+        "Freight borne by customer.",
+        "",
+        ...buildStoreCompactLinksLines(),
+        GHWS_DIV_DARK,
+        `Helpline : ${GHWS_STORE_LINKS.helpline}`
+      ].filter((line, idx, arr) => {
+        if (line === "") return arr[idx - 1] !== "";
+        return Boolean(line);
+      });
 
       const result = await WhatsAppPdfShare.sharePdfOrTextOnWhatsApp({
         filename: `GHWS_Bill_${partyName.replace(/\s+/g, "_")}_${Date.now()}.pdf`,
@@ -1835,7 +1989,28 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         receiver: b.receiver || "",
         handoverAt: b.handoverAt || ""
       });
-      const textMessage = `*GURU HARDWARE STORE — ${b.id}*\nDate: ${b.date}\nParty: ${b.party}\n${b.deliveryMethod ? "Mode: " + b.deliveryMethod + "\n" : ""}${b.utr ? "UTR: " + b.utr + "\n" : ""}${b.noteNo ? "₹10 Note OTP: " + b.noteNo + "\n" : ""}${b.receiver ? "Handover: " + b.receiver + " (" + (b.handoverAt || "") + ")\n" : ""}Total: ₹${b.total} | Paid: ₹${b.paid} | Due: ₹${due}\nNote: Transporting / freight expenses are borne by the customer.`;
+      const textMessage = [
+        "*GURU HARDWARE STORE*",
+        `*${b.id}*`,
+        GHWS_DIV_DARK,
+        `Date     : ${b.date}`,
+        `Party    : ${b.party}`,
+        b.deliveryMethod ? `Mode     : ${b.deliveryMethod}` : "",
+        b.utr ? `UTR      : ${b.utr}` : "",
+        b.noteNo ? `Note OTP : ${b.noteNo}` : "",
+        b.receiver ? `Handover : ${b.receiver}${b.handoverAt ? " (" + b.handoverAt + ")" : ""}` : "",
+        GHWS_DIV_LIGHT,
+        `*TOTAL : ₹${Number(b.total || 0).toLocaleString("en-IN")}*`,
+        `Paid : ₹${Number(b.paid || 0).toLocaleString("en-IN")} | Due : ₹${Number(due || 0).toLocaleString("en-IN")}`,
+        "Freight borne by customer.",
+        "",
+        ...buildStoreCompactLinksLines(),
+        GHWS_DIV_DARK,
+        `Helpline : ${GHWS_STORE_LINKS.helpline}`
+      ].filter((line, idx, arr) => {
+        if (line === "") return arr[idx - 1] !== "";
+        return Boolean(line);
+      }).join("\n");
       await WhatsAppPdfShare.sharePdfOrTextOnWhatsApp({
         filename: `${b.id}.pdf`,
         pdfBytes,
@@ -1854,7 +2029,18 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       const pdfBytes = WhatsAppPdfShare.createMonthlyLedgerPdfBytes(bills);
       const grandTotal = bills.reduce((s, b) => s + (Number(b.total) || 0), 0);
       const grandPaid = bills.reduce((s, b) => s + (Number(b.paid) || 0), 0);
-      const textMessage = `*GURU HARDWARE STORE — MONTHLY LEDGER*\nBills: ${bills.length}\nTotal Sales: ₹${grandTotal.toLocaleString("en-IN")}\nTotal Paid: ₹${grandPaid.toLocaleString("en-IN")}\nTotal Due: ₹${Math.max(0, grandTotal - grandPaid).toLocaleString("en-IN")}`;
+      const textMessage = [
+        "*GURU HARDWARE STORE*",
+        "*MONTHLY LEDGER*",
+        GHWS_DIV_DARK,
+        `Date  : ${new Date().toLocaleDateString("en-IN")}`,
+        `Bills : ${bills.length}`,
+        GHWS_DIV_LIGHT,
+        `Total Sales : *₹${grandTotal.toLocaleString("en-IN")}*`,
+        `Total Paid  : ₹${grandPaid.toLocaleString("en-IN")}`,
+        `Total Due   : ₹${Math.max(0, grandTotal - grandPaid).toLocaleString("en-IN")}`,
+        GHWS_DIV_DARK
+      ].join("\n");
       await WhatsAppPdfShare.sharePdfOrTextOnWhatsApp({
         filename: `GHWS_Monthly_Ledger_${Date.now()}.pdf`,
         pdfBytes,
@@ -2078,6 +2264,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       applyLightboxTransform();
       document.getElementById("btnLightboxPrev").classList.add("hidden");
       document.getElementById("btnLightboxNext").classList.add("hidden");
+      document.getElementById("btnLightboxShareWa")?.classList.add("hidden");
       document.getElementById("lightboxHeaderTitle").textContent = `₹10 Note OTP: ${enq.tenRupeeNoteNo || "Captured"} (${enq.id})`;
       document.getElementById("qrFullPreviewImg").src = enq.tenRupeeNotePhoto;
       document.getElementById("lightboxFooterCaption").textContent = `Customer: ${enq.customerName} • Match this exact ₹10 note serial number before counter/site handover.`;
@@ -2092,6 +2279,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       applyLightboxTransform();
       document.getElementById("btnLightboxPrev").classList.add("hidden");
       document.getElementById("btnLightboxNext").classList.add("hidden");
+      document.getElementById("btnLightboxShareWa")?.classList.add("hidden");
       document.getElementById("lightboxHeaderTitle").textContent = `Payment Proof SS (${enq.id})`;
       document.getElementById("qrFullPreviewImg").src = enq.paymentProofPhoto;
       document.getElementById("lightboxFooterCaption").textContent = `Customer: ${enq.customerName} ${enq.utrRef ? "• UTR: " + enq.utrRef : ""}`;
@@ -2506,47 +2694,54 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       const totalItems = safeItems.length;
       const totalQty = safeItems.reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
 
-      const itemBlocks = safeItems.map((it, idx) => {
+      const itemBlocks = safeItems.flatMap((it, idx) => {
         const qtyVal = Number(it.qty) || 0;
         const rateVal = Number(it.rate) || 0;
         const lineAmt = qtyVal * rateVal;
-        return `${idx + 1}. ${it.name}\n   ${qtyVal} ────────── ₹${lineAmt.toLocaleString("en-IN")}`;
+        return [
+          `${idx + 1}. ${it.name}`,
+          `   ${qtyVal} × ₹${rateVal.toLocaleString("en-IN")} = ₹${lineAmt.toLocaleString("en-IN")}`,
+          ""
+        ];
       });
 
       const waLines = [
-        "GURU HARDWARE STORE",
-        "OFFICIAL ESTIMATE",
-        "────────────────────────",
-        `Estimate Ref : ${enqId}`,
-        `Date & Time  : ${dateTimeStr}`,
-        `Customer     : ${customerName} ${phoneDisplay}`,
-        "────────────────────────",
+        "*GURU HARDWARE STORE*",
+        "*OFFICIAL ESTIMATE*",
+        GHWS_DIV_DARK,
+        `Ref   : ${enqId}`,
+        `Valid : 48 Hours`,
+        `Total : *₹${Number(grandTotal || 0).toLocaleString("en-IN")}*`,
+        `To    : ${customerName} ${phoneDisplay}`,
+        "",
+        "Open App → *ESTIMATES* tab:",
+        GHWS_STORE_LINKS.app,
+        GHWS_DIV_LIGHT,
+        "",
+        "*ITEM DETAILS*",
         "",
         ...itemBlocks,
+        Number(transportCharge || 0) > 0 ? `Transport : ₹${Number(transportCharge).toLocaleString("en-IN")}` : "",
+        `Total Items : ${totalItems} | Total Qty : ${totalQty}`,
+        "Freight   : Borne by customer",
         "",
-        `Total Items  : ${totalItems}`,
-        `Total Qty    : ${totalQty}`,
+        GHWS_DIV_LIGHT,
+        "*HOW TO PAY & CONFIRM*",
         "",
-        "━━━━━━━━━━━━━━━━",
-        `Total Amount : ₹${Number(grandTotal || 0).toLocaleString("en-IN")}`,
-        "━━━━━━━━━━━━━━━━",
+        "1. Pay ONLY via the estimate QR.",
+        "   Upload UTR + payment screenshot.",
         "",
+        "2. Add a ₹10 note serial no. & photo",
+        "   as your delivery OTP.",
         "",
-        "🌐 Online Store & App :",
-        "https://guruhardwarestore.github.io/Step1sync/",
-        "",
-        "",
-        "📌 Freight Term : Transporting / freight expenses are borne by the customer.",
-        "",
-        "",
-        "📲 View, Pay & Confirm on Our App :",
-        "",
-        `1️⃣ Log in to the Guru Hardware Store app with your mobile number ${phoneDisplay} and open the 🔔 ESTIMATES tab to view this quote.`,
-        "",
-        "2️⃣ Pay ONLY via the UPI QR code shown inside this Online Estimate (no other UPI ID or payment mode is accepted) and submit your UTR number & payment screenshot.",
-        "",
-        "3️⃣ Fix any ₹10 currency note as your delivery OTP — enter its serial number and capture or select its photo in the app. Keep that exact ₹10 note ready to hand over at pickup or local delivery to receive your order."
-      ];
+        GHWS_DIV_DARK,
+        ...buildStoreFollowLinksLines("(Daily rates, new stock & demos)"),
+        GHWS_DIV_DARK,
+        `Helpline : ${GHWS_STORE_LINKS.helpline}`
+      ].filter((line, idx, arr) => {
+        if (line === "") return arr[idx - 1] !== "";
+        return Boolean(line);
+      });
 
       pendingModalPayload = {
         enqId,
@@ -3263,6 +3458,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       applyLightboxTransform();
       document.getElementById("btnLightboxPrev").classList.add("hidden");
       document.getElementById("btnLightboxNext").classList.add("hidden");
+      document.getElementById("btnLightboxShareWa")?.classList.add("hidden");
       document.getElementById("lightboxHeaderTitle").textContent = "Guru Hardware Store — UPI QR";
       document.getElementById("qrFullPreviewImg").src = dataUrl;
       document.getElementById("lightboxFooterCaption").textContent = "Long-press the QR image above to save to Gallery, or scan directly in GPay / PhonePe / Paytm.";
@@ -3276,6 +3472,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       applyLightboxTransform();
       document.getElementById("btnLightboxPrev").classList.add("hidden");
       document.getElementById("btnLightboxNext").classList.add("hidden");
+      document.getElementById("btnLightboxShareWa")?.classList.add("hidden");
       document.getElementById("lightboxHeaderTitle").textContent = "Guru Hardware Store — UPI QR";
       document.getElementById("qrFullPreviewImg").src = dataUrl;
       document.getElementById("lightboxFooterCaption").textContent = "Long-press the QR image above to save to Gallery, or scan directly in GPay / PhonePe / Paytm.";
@@ -3502,6 +3699,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       applyLightboxTransform();
       document.getElementById("btnLightboxPrev").classList.add("hidden");
       document.getElementById("btnLightboxNext").classList.add("hidden");
+      document.getElementById("btnLightboxShareWa")?.classList.add("hidden");
       document.getElementById("lightboxHeaderTitle").textContent = `Owner Collected ₹10 Note (${enqId})`;
       document.getElementById("qrFullPreviewImg").src = src;
       document.getElementById("lightboxFooterCaption").textContent = `Physical ₹10 note collected at handover for ${enqId}.`;
@@ -3517,6 +3715,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       applyLightboxTransform();
       document.getElementById("btnLightboxPrev").classList.add("hidden");
       document.getElementById("btnLightboxNext").classList.add("hidden");
+      document.getElementById("btnLightboxShareWa")?.classList.add("hidden");
       document.getElementById("lightboxHeaderTitle").textContent = `Dispatch / Bilty Receipt (${enqId})`;
       document.getElementById("qrFullPreviewImg").src = src;
       document.getElementById("lightboxFooterCaption").textContent = `Transport / Courier dispatch receipt for ${enqId}.`;
