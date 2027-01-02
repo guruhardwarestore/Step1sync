@@ -376,6 +376,9 @@ function enterAppSession(session, isRestore = false) {
   updateEnquiryBadges();
   updateCustomerEstimateBadges();
   renderCatalogueGrid();
+  if (typeof window.applyPendingProductDeepLink === "function") {
+    window.applyPendingProductDeepLink(false);
+  }
   if (typeof window.syncHeaderPadding === "function") window.syncHeaderPadding();
   startThirtySecondAutoSync();
 }

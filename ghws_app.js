@@ -184,15 +184,308 @@
       return new File([bytes], filename, { type: mime });
     }
 
+    const GHWS_PENDING_ITEM_KEY = "ghws_pending_deep_link_item_v1";
+    let pendingDeepLinkItemId = "";
+    let deepLinkNotFoundNotified = false;
+
+    function buildProductDeepLinkUrl(itemId) {
+      const raw = String(itemId || "").trim();
+      if (!raw) return GHWS_STORE_LINKS.app;
+      return `${GHWS_STORE_LINKS.app}?item=${encodeURIComponent(raw)}`;
+    }
+
+    function capturePendingDeepLinkFromUrl() {
+      try {
+        const params = new URLSearchParams(window.location.search || "");
+        const fromUrl = String(params.get("item") || "").trim();
+        if (fromUrl) {
+          pendingDeepLinkItemId = fromUrl;
+          deepLinkNotFoundNotified = false;
+          try { sessionStorage.setItem(GHWS_PENDING_ITEM_KEY, fromUrl); } catch (e) {}
+          return fromUrl;
+        }
+        if (!pendingDeepLinkItemId) {
+          try {
+            const stored = String(sessionStorage.getItem(GHWS_PENDING_ITEM_KEY) || "").trim();
+            if (stored) pendingDeepLinkItemId = stored;
+          } catch (e) {}
+        }
+      } catch (e) {}
+      return pendingDeepLinkItemId;
+    }
+
+    function clearPendingDeepLinkState() {
+      pendingDeepLinkItemId = "";
+      deepLinkNotFoundNotified = false;
+      try { sessionStorage.removeItem(GHWS_PENDING_ITEM_KEY); } catch (e) {}
+      try {
+        if (window.location && window.location.search && window.history && window.history.replaceState) {
+          const url = new URL(window.location.href);
+          if (url.searchParams.has("item")) {
+            url.searchParams.delete("item");
+            const nextQuery = url.searchParams.toString();
+            const cleanUrl = `${url.pathname}${nextQuery ? "?" + nextQuery : ""}${url.hash || ""}`;
+            window.history.replaceState({}, document.title || "", cleanUrl);
+          }
+        }
+      } catch (e) {}
+    }
+
+    window.applyPendingProductDeepLink = function (fromSync = false) {
+      const targetRaw = String(pendingDeepLinkItemId || capturePendingDeepLinkFromUrl() || "").trim();
+      if (!targetRaw) return false;
+      if (typeof currentSession === "undefined" || !currentSession) return false;
+      if (!Array.isArray(PRODUCTS) || PRODUCTS.length === 0) return false;
+
+      const targetNorm = typeof normalizeItemNo === "function"
+        ? normalizeItemNo(targetRaw)
+        : targetRaw.replace(/^#+/, "").replace(/\s+/g, "").toUpperCase();
+      const targetUpper = targetRaw.toUpperCase();
+
+      const matchedProduct = PRODUCTS.find(p => {
+        if (!p) return false;
+        const pidRaw = String(p.id || "").trim();
+        const pidNorm = typeof normalizeItemNo === "function"
+          ? normalizeItemNo(pidRaw)
+          : pidRaw.replace(/^#+/, "").replace(/\s+/g, "").toUpperCase();
+        return (targetNorm && pidNorm === targetNorm) || pidRaw.toUpperCase() === targetUpper;
+      });
+
+      if (!matchedProduct) {
+        if ((typeof isShowingSamplePreview === "undefined" || !isShowingSamplePreview) && fromSync && !deepLinkNotFoundNotified) {
+          deepLinkNotFoundNotified = true;
+          clearPendingDeepLinkState();
+          showToast(`Item #${targetRaw} not found in catalogue yet.`, "🔍");
+        }
+        return false;
+      }
+
+      clearPendingDeepLinkState();
+
+      if (typeof window.switchBottomNav === "function") {
+        window.switchBottomNav("catalogue");
+      }
+
+      const catSel = document.getElementById("selectCategoryFilter");
+      const brandSel = document.getElementById("selectBrandFilter");
+      const stockSel = document.getElementById("selectStockFilter");
+      const photoSel = document.getElementById("selectPhotoFilter");
+      const searchEl = document.getElementById("catalogueSearchInput");
+      const clearBtn = document.getElementById("btnClearSearchText");
+      const filterDot = document.getElementById("filterActiveIndicator");
+
+      if (catSel) catSel.value = "ALL";
+      if (brandSel) brandSel.value = "ALL";
+      if (stockSel) stockSel.value = "ALL";
+      if (photoSel) photoSel.value = "ALL";
+      if (searchEl) searchEl.value = String(matchedProduct.id || targetRaw);
+      if (clearBtn) clearBtn.classList.remove("hidden");
+      if (filterDot) filterDot.classList.add("hidden");
+
+      visibleLimit = Math.max(visibleLimit, 60);
+      renderCatalogueGrid();
+
+      let targetIdx = filteredProducts.findIndex(p => p === matchedProduct);
+      if (targetIdx < 0) {
+        targetIdx = filteredProducts.findIndex(p => {
+          const pidRaw = String(p?.id || "").trim();
+          const pidNorm = typeof normalizeItemNo === "function"
+            ? normalizeItemNo(pidRaw)
+            : pidRaw.replace(/^#+/, "").replace(/\s+/g, "").toUpperCase();
+          return targetNorm && pidNorm === targetNorm;
+        });
+      }
+      if (targetIdx < 0) return false;
+
+      if (targetIdx >= visibleLimit) {
+        visibleLimit = targetIdx + 12;
+        renderCatalogueGrid();
+      }
+
+      if (document.body.classList.contains("owner-mode") && typeof window.openOwnerProductDetail === "function") {
+        window.openOwnerProductDetail(targetIdx);
+      } else if (typeof window.openCustomerProductPreview === "function") {
+        window.openCustomerProductPreview(targetIdx);
+      }
+
+      showToast(`Opened Item #${matchedProduct.id}: ${matchedProduct.n || "Product"}`, "🎯");
+      return true;
+    };
+
+    capturePendingDeepLinkFromUrl();
+
+    function wrapCanvasTextLines(ctx, text, maxWidth, maxLines = 2) {
+      const clean = String(text || "").replace(/\s+/g, " ").trim();
+      if (!clean) return [];
+      const words = clean.split(" ");
+      const lines = [];
+      let current = "";
+
+      for (let i = 0; i < words.length; i++) {
+        const word = words[i];
+        const testLine = current ? `${current} ${word}` : word;
+        if (ctx.measureText(testLine).width <= maxWidth) {
+          current = testLine;
+          continue;
+        }
+        if (current) {
+          lines.push(current);
+          if (lines.length === maxLines) {
+            let truncated = lines[maxLines - 1];
+            while (truncated.length > 1 && ctx.measureText(`${truncated}…`).width > maxWidth) {
+              truncated = truncated.slice(0, -1).trim();
+            }
+            lines[maxLines - 1] = `${truncated}…`;
+            return lines;
+          }
+          current = word;
+        } else {
+          current = word;
+        }
+      }
+      if (current) lines.push(current);
+      if (lines.length > maxLines) {
+        const kept = lines.slice(0, maxLines);
+        let last = kept[maxLines - 1];
+        while (last.length > 1 && ctx.measureText(`${last}…`).width > maxWidth) {
+          last = last.slice(0, -1).trim();
+        }
+        kept[maxLines - 1] = `${last}…`;
+        return kept;
+      }
+      return lines;
+    }
+
+    async function createLabeledShareImageFile(photoSrc, p) {
+      if (!photoSrc || typeof document === "undefined" || typeof Image === "undefined") return null;
+      const safeId = String(p?.id || "item").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const filename = `GHWS_${safeId}.jpg`;
+
+      return new Promise((resolve) => {
+        try {
+          const img = new Image();
+          if (!String(photoSrc).startsWith("data:")) {
+            img.crossOrigin = "anonymous";
+          }
+          img.onload = () => {
+            try {
+              const natW = img.naturalWidth || 720;
+              const natH = img.naturalHeight || 720;
+              const targetW = Math.max(720, Math.min(1080, natW));
+              const photoPad = Math.round(targetW * 0.025);
+              const innerW = targetW - photoPad * 2;
+              const scale = innerW / natW;
+              const photoH = Math.min(1280, Math.max(360, Math.round(natH * scale + photoPad * 2)));
+              const drawScale = Math.min((targetW - photoPad * 2) / natW, (photoH - photoPad * 2) / natH);
+              const drawW = Math.round(natW * drawScale);
+              const drawH = Math.round(natH * drawScale);
+              const drawX = Math.round((targetW - drawW) / 2);
+              const drawY = Math.round((photoH - drawH) / 2);
+
+              const padX = Math.round(targetW * 0.045);
+              const padY = Math.round(targetW * 0.03);
+              const maxTextW = targetW - padX * 2;
+              const accentH = Math.max(5, Math.round(targetW * 0.008));
+              const metaSize = Math.round(targetW * 0.033);
+              const nameSize = Math.round(targetW * 0.036);
+              const brandSize = Math.round(targetW * 0.024);
+
+              const measureCanvas = document.createElement("canvas");
+              const mCtx = measureCanvas.getContext("2d");
+              if (!mCtx) {
+                resolve(null);
+                return;
+              }
+              mCtx.font = `800 ${nameSize}px Inter, Arial, sans-serif`;
+              const nameLines = wrapCanvasTextLines(mCtx, p?.n || "Hardware Item", maxTextW, 2);
+
+              const metaLineH = Math.round(metaSize * 1.35);
+              const nameLineH = Math.round(nameSize * 1.28);
+              const brandLineH = Math.round(brandSize * 1.35);
+              const gapTop = Math.round(targetW * 0.01);
+              const gapBot = Math.round(targetW * 0.014);
+              const stripH = accentH + padY + metaLineH + gapTop + nameLines.length * nameLineH + gapBot + brandLineH + padY;
+
+              const canvas = document.createElement("canvas");
+              canvas.width = targetW;
+              canvas.height = photoH + stripH;
+              const ctx = canvas.getContext("2d");
+              if (!ctx) {
+                resolve(null);
+                return;
+              }
+
+              // Photo panel (clean white backdrop, original photo untouched)
+              ctx.fillStyle = "#FFFFFF";
+              ctx.fillRect(0, 0, targetW, photoH);
+              ctx.drawImage(img, drawX, drawY, drawW, drawH);
+
+              // Amber divider accent + dark espresso info bar
+              ctx.fillStyle = "#F59E0B";
+              ctx.fillRect(0, photoH, targetW, accentH);
+              ctx.fillStyle = "#241711";
+              ctx.fillRect(0, photoH + accentH, targetW, stripH - accentH);
+
+              let cursorY = photoH + accentH + padY;
+              ctx.textBaseline = "top";
+              ctx.textAlign = "left";
+
+              const idText = p?.id ? `#${String(p.id).trim()}` : "";
+              const brandText = String(p?.b || "").trim();
+              const metaText = [idText, brandText].filter(Boolean).join("  •  ") || "Guru Hardware Store";
+              ctx.fillStyle = "#FBBF24";
+              ctx.font = `900 ${metaSize}px Inter, Arial, sans-serif`;
+              ctx.fillText(metaText, padX, cursorY, maxTextW);
+              cursorY += metaLineH + gapTop;
+
+              ctx.fillStyle = "#FFFFFF";
+              ctx.font = `800 ${nameSize}px Inter, Arial, sans-serif`;
+              nameLines.forEach(line => {
+                ctx.fillText(line, padX, cursorY, maxTextW);
+                cursorY += nameLineH;
+              });
+              cursorY += gapBot;
+
+              ctx.fillStyle = "#FDE68A";
+              ctx.font = `700 ${brandSize}px Inter, Arial, sans-serif`;
+              ctx.fillText(`Guru Hardware Store  •  ${GHWS_STORE_LINKS.helpline}`, padX, cursorY, maxTextW);
+
+              if (typeof canvas.toBlob === "function") {
+                canvas.toBlob((blob) => {
+                  if (!blob) {
+                    resolve(null);
+                    return;
+                  }
+                  resolve(new File([blob], filename, { type: "image/jpeg" }));
+                }, "image/jpeg", 0.9);
+              } else {
+                const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+                resolve(dataUrlToShareFile(dataUrl, filename));
+              }
+            } catch (err) {
+              console.warn("[GHWS] Labeled share canvas fallback:", err);
+              resolve(null);
+            }
+          };
+          img.onerror = () => resolve(null);
+          img.src = photoSrc;
+        } catch (err) {
+          resolve(null);
+        }
+      });
+    }
+
     window.shareActiveProductPhotoWa = async function () {
       const p = filteredProducts[activeLightboxIdx];
       if (!p) return;
+      const rawItemId = String(p.id || "").trim();
+      const itemUrl = buildProductDeepLinkUrl(rawItemId);
       const lines = [
         `*${p.n || "Hardware Item"}${p.b ? " (" + p.b + ")" : ""}*`,
-        `Item #${p.id || ""}`,
+        ...(rawItemId ? [`Item #${rawItemId}`] : []),
         GHWS_DIV_DARK,
-        "Full Catalogue & Order App:",
-        GHWS_STORE_LINKS.app
+        itemUrl,
+        "Open link to view this exact item & ask quote."
       ];
       if (p.v) lines.push(`▶️ Demo Video: ${p.v}`);
       lines.push(
@@ -204,17 +497,24 @@
       );
       const caption = lines.join("\n");
 
+      // Best-effort clipboard copy immediately inside tap gesture so user can paste full caption if WhatsApp strips text
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        navigator.clipboard.writeText(caption).catch(() => {});
+      }
+
       try {
         if (navigator.share && navigator.canShare && p.p) {
-          let file = null;
-          if (String(p.p).startsWith("data:")) {
-            file = dataUrlToShareFile(p.p, `GHWS_${String(p.id || "item").replace(/[^a-zA-Z0-9_-]/g, "_")}.jpg`);
-          } else {
-            const resp = await fetch(p.p);
-            if (resp.ok) {
-              const blob = await resp.blob();
-              const ext = blob.type === "image/png" ? "png" : "jpg";
-              file = new File([blob], `GHWS_${String(p.id || "item").replace(/[^a-zA-Z0-9_-]/g, "_")}.${ext}`, { type: blob.type || "image/jpeg" });
+          let file = await createLabeledShareImageFile(p.p, p);
+          if (!file) {
+            if (String(p.p).startsWith("data:")) {
+              file = dataUrlToShareFile(p.p, `GHWS_${rawItemId.replace(/[^a-zA-Z0-9_-]/g, "_") || "item"}.jpg`);
+            } else {
+              const resp = await fetch(p.p);
+              if (resp.ok) {
+                const blob = await resp.blob();
+                const ext = blob.type === "image/png" ? "png" : "jpg";
+                file = new File([blob], `GHWS_${rawItemId.replace(/[^a-zA-Z0-9_-]/g, "_") || "item"}.${ext}`, { type: blob.type || "image/jpeg" });
+              }
             }
           }
           if (file && navigator.canShare({ files: [file] })) {
@@ -223,7 +523,7 @@
               title: `${p.n || "Product"} — Guru Hardware Store`,
               text: caption
             });
-            showToast("Photo shared with store links!", "📲");
+            showToast(`Photo labeled${rawItemId ? " with #" + rawItemId : ""}! Caption & links copied to paste if needed.`, "📲");
             return;
           }
         }
@@ -4762,10 +5062,14 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
           const blocked = getBlockedList();
           if (savedSession.role === "customer" && blocked.includes(savedSession.phone)) {
             localStorage.removeItem(KEYS.SESSION);
+            const queuedItem = capturePendingDeepLinkFromUrl();
+            if (queuedItem) showToast(`Log in to open Item #${queuedItem} directly.`, "🎯");
           } else {
             enterAppSession(savedSession, true);
           }
         } else {
+          const queuedItem = capturePendingDeepLinkFromUrl();
+          if (queuedItem) showToast(`Log in to open Item #${queuedItem} directly.`, "🎯");
           startThirtySecondAutoSync();
         }
 

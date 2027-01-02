@@ -838,6 +838,9 @@
           updateCachedPhotoBadge();
           renderCatalogueGrid();
           updateProductCountHeader();
+          if (typeof window.applyPendingProductDeepLink === "function") {
+            window.applyPendingProductDeepLink(true);
+          }
           prog.textContent = `Loaded ${items.length.toLocaleString()} items from CSV.`;
           showToast(`Loaded ${items.length.toLocaleString()} products from CSV!`, "✅");
           return;
@@ -871,6 +874,9 @@
         updateCachedPhotoBadge();
         renderCatalogueGrid();
         updateProductCountHeader();
+        if (typeof window.applyPendingProductDeepLink === "function") {
+          window.applyPendingProductDeepLink(true);
+        }
 
         const stats = computeMatchedCataloguePhotoStats();
         const summaryMsg = `Matched ${stats.matchedItems.toLocaleString()} / ${stats.totalItems.toLocaleString()} items (from ${totalExtractedMedia.toLocaleString()} .xlsx photos by Item no.)`;
@@ -960,6 +966,9 @@ window.exportCatalogCacheJson = function () {
           updateCachedPhotoBadge();
           renderCatalogueGrid();
           updateProductCountHeader();
+          if (typeof window.applyPendingProductDeepLink === "function") {
+            window.applyPendingProductDeepLink(true);
+          }
 
           const stats = computeMatchedCataloguePhotoStats();
           const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
