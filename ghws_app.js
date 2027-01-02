@@ -1640,7 +1640,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       const enq = list[idx];
 
       if (!enq.bankAccountVerified || !enq.tenRupeeNoteVerified) {
-        showToast("Strict Gate: Verify both Bank A/C payment and Handover/Dispatch before loading to Bill!", "🔒");
+        showToast("Strict Gate: Verify both Bank A/C payment and Handover/Dispatch first!", "🔒");
         window.openOwnerConfirmPaidModal(enqId);
         return;
       }
@@ -1697,7 +1697,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       window.switchBottomNav("cart");
       window.renderCartView();
       window.validateBillLocks();
-      showToast(`Verified order ${enq.id} loaded into Bill! Click Save Bill to finalize.`, "🧾");
+      showToast(`Verified order ${enq.id} loaded into Bill! Tap 'Save & Clear' to finalize.`, "🧾");
     };
 
     window.ownerResetTenRupeeNoteForRefill = function (enqId) {
@@ -3943,7 +3943,13 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
 
       const btnFinalLoad = document.getElementById("btnSaveOwnerBankVerified");
       if (btnFinalLoad) {
-        if (isStep1Ok && isStep2Ok) {
+        const activeEnqId = document.getElementById("ownerConfirmEnqId")?.value || "";
+        const activeEnq = activeEnqId ? getEnquiriesList().find(e => e.id === activeEnqId) : null;
+        if (activeEnq && activeEnq.stage === "BILLED") {
+          btnFinalLoad.disabled = false;
+          btnFinalLoad.className = "w-full py-3 rounded-2xl bg-indigo-700 hover:bg-indigo-800 text-white border-2 border-indigo-900 font-black text-xs sm:text-sm shadow-lg transition cursor-pointer flex flex-col items-center justify-center leading-tight";
+          btnFinalLoad.innerHTML = `<span>🧾 Already Billed &amp; Closed — View in BILL Tab</span><span class="text-[10px] font-semibold text-indigo-100 mt-0.5">Bill already saved • Tap to open Saved Bills History</span>`;
+        } else if (isStep1Ok && isStep2Ok) {
           btnFinalLoad.disabled = false;
           btnFinalLoad.className = "w-full py-3 rounded-2xl bg-[#241711] hover:bg-[#2E1D15] text-[#FBBF24] border-2 border-[#F59E0B] font-black text-xs sm:text-sm shadow-lg transition cursor-pointer flex flex-col items-center justify-center leading-tight";
           btnFinalLoad.innerHTML = `<span>✅ Save Bill &amp; Close Order 🧾</span><span class="text-[10px] font-semibold text-amber-200 mt-0.5">Auto-saves BILL &amp; moves to Billed &amp; Closed</span>`;
@@ -4080,10 +4086,19 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       if (!saved) return;
 
       dispatchCustomerDeliveryDoneNotification(saved.enq, saved.nowStr, saved.finalReceiver, saved.noteDisplay);
-      showToast(isTransportMethod ? "Dispatched + LR alert sent! Tap 'Confirm & Load to Bill' below." : "Delivery Done ✅ alert sent! Tap 'Confirm & Load to Bill' below.", "🚚");
+      showToast(isTransportMethod ? "Dispatched + LR alert sent! Tap 'Save Bill & Close Order' below." : "Delivery Done ✅ alert sent! Tap 'Save Bill & Close Order' below.", "🚚");
     };
 
     window.handleModalConfirmAndLoadToBill = function () {
+      const enqId = document.getElementById("ownerConfirmEnqId").value;
+      const existingEnq = enqId ? getEnquiriesList().find(e => e.id === enqId) : null;
+      if (existingEnq && existingEnq.stage === "BILLED") {
+        window.closeOwnerConfirmPaidModal();
+        window.switchBottomNav("cart");
+        if (typeof renderSavedBillsHistory === "function") renderSavedBillsHistory();
+        return;
+      }
+
       const bankChecked = Boolean(document.getElementById("ownerConfirmBankChecked")?.checked);
       const methodVal = document.getElementById("ownerConfirmDeliveryMethodVal")?.value || DELIVERY_METHODS.PICKUP;
       const isTransportMethod = methodVal === DELIVERY_METHODS.TRANSPORT;
@@ -4097,7 +4112,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         const noteChecked = Boolean(document.getElementById("ownerConfirmNoteVerifiedCheck")?.checked);
         const ownerNotePhoto = document.getElementById("ownerCollectedNotePhotoData")?.value || "";
         if (!noteChecked || !ownerNotePhoto) {
-          showToast("Attach collected ₹10 note photo & verify handover before loading to Bill!", "🔒");
+          showToast("Attach collected ₹10 note photo & verify handover before saving bill & closing order!", "🔒");
           return;
         }
       } else {
@@ -4105,12 +4120,11 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         const lrNo = (document.getElementById("ownerDispatchLrNo")?.value || "").trim();
         const receiptPhoto = document.getElementById("ownerDispatchReceiptPhotoData")?.value || "";
         if (!tName || !lrNo || !receiptPhoto) {
-          showToast("Complete Transport Name, LR No. & Dispatch Receipt photo before loading to Bill!", "🔒");
+          showToast("Complete Transport Name, LR No. & Dispatch Receipt photo before saving bill & closing order!", "🔒");
           return;
         }
       }
 
-      const enqId = document.getElementById("ownerConfirmEnqId").value;
       const saved = persistModalProgressWithoutClosing(enqId, true);
       if (!saved) return;
 
