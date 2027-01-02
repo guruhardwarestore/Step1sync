@@ -157,7 +157,7 @@
       lines.push(
         "",
         `📢 Channel   : ${GHWS_STORE_LINKS.channel}`,
-        `▶️ YouTube   : ${GHWS_STORE_LINKS.youtube}`,
+        `🟥 YouTube   : ${GHWS_STORE_LINKS.youtube}`,
         `📘 Facebook  : ${GHWS_STORE_LINKS.facebook}`,
         `📸 Instagram : ${GHWS_STORE_LINKS.instagram}`,
         `🛍️ Catalogue : ${GHWS_STORE_LINKS.catalogue}`,
@@ -493,7 +493,7 @@
         itemUrl,
         "Open link to view this exact item & ask quote."
       ];
-      if (p.v) lines.push(`▶️ Demo Video: ${p.v}`);
+      if (p.v) lines.push(`🟥 Demo Video: ${p.v}`);
       lines.push(
         GHWS_DIV_LIGHT,
         "",
