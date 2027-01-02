@@ -450,6 +450,11 @@ const GhwsFirebaseSync = (function () {
     return Array.from(mergedMap.values()).sort((a, b) => (b._ts || 0) - (a._ts || 0));
   }
 
+  let activeListenerUid = null;
+  let listenerStarted = false;
+  let refreshInFlight = false;
+  let lastServerRefreshTs = 0;
+
   function init() {
     try {
       if (typeof firebase === "undefined" || !firebase.initializeApp) {
@@ -464,10 +469,14 @@ const GhwsFirebaseSync = (function () {
       if (firebase.auth) {
         firebase.auth().setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
         firebase.auth().onAuthStateChanged((user) => {
+          const nextUid = user ? user.uid : "";
           if (isAuthorizedOwnerUser(user)) {
             lastWritePermissionError = false;
-            updateStatusUi("☁️ Cloud Live", true);
-            startLiveListeners();
+            updateStatusUi("☁️ Syncing...", false);
+            if (!listenerStarted || activeListenerUid !== nextUid) {
+              activeListenerUid = nextUid;
+              startLiveListeners();
+            }
             flushPendingEnquiryQueue();
           } else if (user && AUTHORIZED_OWNER_EMAILS.includes(String(user.email || "").trim().toLowerCase())) {
             updateStatusUi("☁️ Verify Email", false);
@@ -476,7 +485,7 @@ const GhwsFirebaseSync = (function () {
                 if (isAuthorizedOwnerUser(user) && typeof user.getIdToken === "function") {
                   return user.getIdToken(true).then(() => {
                     lastWritePermissionError = false;
-                    updateStatusUi("☁️ Cloud Live", true);
+                    updateStatusUi("☁️ Syncing...", false);
                     flushPendingEnquiryQueue();
                   });
                 }
@@ -500,6 +509,7 @@ const GhwsFirebaseSync = (function () {
 
   function startLiveListeners() {
     if (!db) return;
+    listenerStarted = true;
     unsubscribers.forEach(u => { try { u(); } catch (e) {} });
     unsubscribers = [];
 
@@ -795,8 +805,13 @@ const GhwsFirebaseSync = (function () {
     return true;
   }
 
-  function refreshEnquiriesFromServer() {
+  function refreshEnquiriesFromServer(force = false) {
     if (!db) return;
+    const now = Date.now();
+    if (refreshInFlight) return;
+    if (!force && now - lastServerRefreshTs < 10000) return;
+    refreshInFlight = true;
+    lastServerRefreshTs = now;
     db.collection("ghws_enquiries").get({ source: "server" }).then((snap) => {
       const cloudList = [];
       snap.forEach((doc) => {
@@ -816,7 +831,11 @@ const GhwsFirebaseSync = (function () {
         }
       }
       updateReadStatusUi(true);
-    }).catch(() => {});
+    }).catch((err) => {
+      console.warn("[GHWS] refreshEnquiriesFromServer failed:", err && err.code, err && err.message);
+    }).finally(() => {
+      refreshInFlight = false;
+    });
   }
 
   return {
