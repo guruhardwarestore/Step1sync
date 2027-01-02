@@ -524,7 +524,7 @@ const GhwsFirebaseSync = (function () {
           if (activeBottomNav === "enquiries") renderEnquiriesPage();
           if (activeBottomNav === "estimates") {
             if (!(typeof window.isUserEditingCustomerPaymentForm === "function" && window.isUserEditingCustomerPaymentForm())) {
-              renderCustomerEstimatesPage();
+              renderCustomerEstimatesPage(true);
             }
             if (currentSession && currentSession.role === "customer") {
               const deliveredNow = cloudList.find(
@@ -811,7 +811,7 @@ const GhwsFirebaseSync = (function () {
         if (activeBottomNav === "enquiries") renderEnquiriesPage();
         if (activeBottomNav === "estimates") {
           if (!(typeof window.isUserEditingCustomerPaymentForm === "function" && window.isUserEditingCustomerPaymentForm())) {
-            renderCustomerEstimatesPage();
+            renderCustomerEstimatesPage(true);
           }
         }
       }
@@ -898,9 +898,18 @@ window.manualPushLocalToFirebase = function () {
     function persistEnquiriesCache(list) {
       const safeList = Array.isArray(list) ? list : [];
       inMemoryEnquiries = safeList;
-      // Remove duplicate legacy key first to reclaim up to ~4.6 MB of localStorage quota.
+      // Remove duplicate legacy keys first to reclaim up to several MB of localStorage quota.
       try {
-        localStorage.removeItem("ghws_v17_enquiries");
+        [
+          "ghws_v17_enquiries",
+          "ghws_v16_enquiries",
+          "ghws_v15_enquiries",
+          "ghws_v13_enquiries",
+          "ghws_v17_products_cache",
+          "ghws_v16_products_cache",
+          "ghws_v15_products_cache",
+          "ghws_v13_products_cache"
+        ].forEach(k => localStorage.removeItem(k));
       } catch (e) {}
       const lean = makeLeanEnquiriesForStorage(safeList);
       writeJson(KEYS.ENQUIRIES, lean);

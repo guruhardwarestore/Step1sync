@@ -446,20 +446,117 @@
     // =====================================================================
     const MAX_PROOF_DATA_URL_LEN = 320000;
     const CUST_PAYMENT_DRAFTS_STORAGE_KEY = "ghws_cust_payment_drafts_v1";
+    const CUST_EXPANDED_EST_KEY = "ghws_cust_expanded_est_v1";
     const customerPaymentDrafts = {};
     let customerPaymentTextDraftsLoaded = false;
+    let customerDraftDbHydrated = false;
+    let lastCustomerEstimatesRenderSig = "";
+
+    const CustomerDraftDB = {
+      dbName: "GuruHardwareDraftsDB_v1",
+      storeName: "payment_drafts",
+
+      open() {
+        return new Promise((resolve, reject) => {
+          if (typeof window === "undefined" || !window.indexedDB) {
+            return reject(new Error("IndexedDB unavailable"));
+          }
+          const req = window.indexedDB.open(this.dbName, 1);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains(this.storeName)) {
+              db.createObjectStore(this.storeName);
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      },
+
+      async save(estId, draftObj) {
+        if (!estId || !draftObj || typeof draftObj !== "object") return;
+        try {
+          const db = await this.open();
+          await new Promise((resolve) => {
+            const tx = db.transaction(this.storeName, "readwrite");
+            tx.objectStore(this.storeName).put(Object.assign({}, draftObj), estId);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          });
+        } catch (e) {}
+      },
+
+      async remove(estId) {
+        if (!estId) return;
+        try {
+          const db = await this.open();
+          await new Promise((resolve) => {
+            const tx = db.transaction(this.storeName, "readwrite");
+            tx.objectStore(this.storeName).delete(estId);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          });
+        } catch (e) {}
+      },
+
+      async getAll() {
+        try {
+          const db = await this.open();
+          return await new Promise((resolve) => {
+            const tx = db.transaction(this.storeName, "readonly");
+            const store = tx.objectStore(this.storeName);
+            const out = {};
+            const req = store.openCursor();
+            req.onsuccess = (e) => {
+              const cursor = e.target.result;
+              if (cursor) {
+                out[cursor.key] = cursor.value;
+                cursor.continue();
+              } else {
+                resolve(out);
+              }
+            };
+            req.onerror = () => resolve({});
+          });
+        } catch (e) {
+          return {};
+        }
+      }
+    };
+
+    function readDraftTextObject() {
+      const fromLocal = readJson(CUST_PAYMENT_DRAFTS_STORAGE_KEY, null);
+      if (fromLocal && typeof fromLocal === "object" && Object.keys(fromLocal).length > 0) {
+        return fromLocal;
+      }
+      try {
+        if (typeof sessionStorage !== "undefined") {
+          const raw = sessionStorage.getItem(CUST_PAYMENT_DRAFTS_STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") return parsed;
+          }
+        }
+      } catch (e) {}
+      return {};
+    }
 
     function loadCustomerPaymentTextDraftsOnce() {
       if (customerPaymentTextDraftsLoaded) return;
       customerPaymentTextDraftsLoaded = true;
       try {
-        const stored = readJson(CUST_PAYMENT_DRAFTS_STORAGE_KEY, {});
+        const stored = readDraftTextObject();
         if (stored && typeof stored === "object") {
           Object.keys(stored).forEach((estId) => {
             if (stored[estId] && typeof stored[estId] === "object") {
               customerPaymentDrafts[estId] = Object.assign({}, stored[estId], customerPaymentDrafts[estId] || {});
             }
           });
+        }
+        const savedExpanded = localStorage.getItem(CUST_EXPANDED_EST_KEY)
+          || (typeof sessionStorage !== "undefined" ? sessionStorage.getItem(CUST_EXPANDED_EST_KEY) : "");
+        if (savedExpanded && typeof expandedCardIds !== "undefined") {
+          expandedCardIds.add(savedExpanded);
         }
       } catch (e) {}
     }
@@ -477,6 +574,11 @@
           if (Object.keys(entry).length > 0) textOnly[estId] = entry;
         });
         writeJson(CUST_PAYMENT_DRAFTS_STORAGE_KEY, textOnly);
+        try {
+          if (typeof sessionStorage !== "undefined") {
+            sessionStorage.setItem(CUST_PAYMENT_DRAFTS_STORAGE_KEY, JSON.stringify(textOnly));
+          }
+        } catch (e) {}
       } catch (e) {}
     }
 
@@ -489,16 +591,96 @@
     function updateCustomerPaymentDraft(estId, patch) {
       loadCustomerPaymentTextDraftsOnce();
       if (!estId || !patch || typeof patch !== "object") return;
-      customerPaymentDrafts[estId] = Object.assign({}, customerPaymentDrafts[estId] || {}, patch);
+      const merged = Object.assign({}, customerPaymentDrafts[estId] || {}, patch, { _draftUpdatedTs: Date.now() });
+      customerPaymentDrafts[estId] = merged;
       persistCustomerPaymentTextDrafts();
+      CustomerDraftDB.save(estId, merged);
     }
 
     function clearCustomerPaymentDraft(estId) {
       loadCustomerPaymentTextDraftsOnce();
       if (!estId) return;
       delete customerPaymentDrafts[estId];
-      delete estimatePaymentSsOcrState[estId];
+      if (typeof estimatePaymentSsOcrState !== "undefined") {
+        delete estimatePaymentSsOcrState[estId];
+      }
       persistCustomerPaymentTextDrafts();
+      CustomerDraftDB.remove(estId);
+      try {
+        const cardKey = `cust_${estId}`;
+        if (localStorage.getItem(CUST_EXPANDED_EST_KEY) === cardKey) {
+          localStorage.removeItem(CUST_EXPANDED_EST_KEY);
+        }
+        if (typeof sessionStorage !== "undefined" && sessionStorage.getItem(CUST_EXPANDED_EST_KEY) === cardKey) {
+          sessionStorage.removeItem(CUST_EXPANDED_EST_KEY);
+        }
+      } catch (e) {}
+    }
+
+    async function hydrateCustomerPaymentDraftsFromDb() {
+      if (customerDraftDbHydrated) return;
+      customerDraftDbHydrated = true;
+      loadCustomerPaymentTextDraftsOnce();
+      const dbDrafts = await CustomerDraftDB.getAll();
+      let restoredAny = false;
+      Object.keys(dbDrafts || {}).forEach((estId) => {
+        const saved = dbDrafts[estId];
+        if (!saved || typeof saved !== "object") return;
+        const current = customerPaymentDrafts[estId] || {};
+        // Keep newer in-memory values if the user already started editing before hydration finished.
+        customerPaymentDrafts[estId] = Object.assign({}, saved, current);
+        if (!current.paymentProofPhoto && saved.paymentProofPhoto && saved.ocrVerified && typeof estimatePaymentSsOcrState !== "undefined") {
+          estimatePaymentSsOcrState[estId] = true;
+        }
+        if (saved.utrRef || saved.paymentProofPhoto || saved.tenRupeeNoteNo || saved.tenRupeeNotePhoto) {
+          restoredAny = true;
+          if (typeof expandedCardIds !== "undefined") expandedCardIds.add(`cust_${estId}`);
+        }
+      });
+      if (restoredAny) {
+        persistCustomerPaymentTextDrafts();
+        if (typeof activeBottomNav !== "undefined" && activeBottomNav === "estimates" && !window.isUserEditingCustomerPaymentForm()) {
+          renderCustomerEstimatesPage(false);
+        }
+      }
+    }
+
+    function hasActiveCustomerPaymentDraft() {
+      loadCustomerPaymentTextDraftsOnce();
+      const keys = Object.keys(customerPaymentDrafts);
+      for (const estId of keys) {
+        const d = customerPaymentDrafts[estId];
+        if (!d || typeof d !== "object") continue;
+        if (typeof expandedCardIds !== "undefined" && !expandedCardIds.has(`cust_${estId}`)) continue;
+        if (
+          (typeof d.utrRef === "string" && d.utrRef.trim().length > 0) ||
+          (typeof d.paymentProofPhoto === "string" && d.paymentProofPhoto.length > 0) ||
+          (typeof d.tenRupeeNoteNo === "string" && d.tenRupeeNoteNo.trim().length > 0) ||
+          (typeof d.tenRupeeNotePhoto === "string" && d.tenRupeeNotePhoto.length > 0)
+        ) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function computeCustomerEstimatesRenderSig(list) {
+      return (Array.isArray(list) ? list : []).map((e) => [
+        e.id || "",
+        e.stage || "",
+        e._updatedTs || e._ts || 0,
+        e.grandTotal || 0,
+        e.bankAccountVerified ? 1 : 0,
+        e.deliveryDone ? 1 : 0,
+        e.tenRupeeNoteLocked ? 1 : 0,
+        e.noteRefillAllowed ? 1 : 0,
+        e.utrRef || "",
+        typeof e.paymentProofPhoto === "string" ? e.paymentProofPhoto.length : 0,
+        e.tenRupeeNoteNo || "",
+        typeof e.tenRupeeNotePhoto === "string" ? e.tenRupeeNotePhoto.length : 0,
+        e.dispatchLrNo || "",
+        (typeof expandedCardIds !== "undefined" && expandedCardIds.has(`cust_${e.id}`)) ? 1 : 0
+      ].join(":")).join("|");
     }
 
     function captureCustomerPaymentFormDraft(estId) {
@@ -634,7 +816,8 @@
       updateCustomerPaymentDraft(estId, {
         paymentProofPhoto: dataUrl,
         paySsStatusText: scanningText,
-        paySsStatusClass: scanningClass
+        paySsStatusClass: scanningClass,
+        ocrVerified: false
       });
 
       const inputEl = document.getElementById(`custPaySsData_${estId}`);
@@ -665,7 +848,8 @@
       estimatePaymentSsOcrState[estId] = Boolean(check.ok);
       updateCustomerPaymentDraft(estId, {
         paySsStatusText: finalText,
-        paySsStatusClass: finalClass
+        paySsStatusClass: finalClass,
+        ocrVerified: Boolean(check.ok)
       });
 
       // Re-query DOM in case a background sync re-rendered while OCR ran.
@@ -794,25 +978,35 @@
     };
 
     window.handleEstimateNoteFileSelected = async function (ev, estId, sourceLabel = "Gallery") {
-      const file = ev.target.files?.[0];
-      if (!file) return;
-      const dataUrl = await compressNoteImageFile(file);
-      if (!dataUrl) {
-        showToast("Could not load ₹10 Note photo (too large or unreadable). Please try a clearer JPEG/PNG.", "⚠️");
-        return;
+      try {
+        const file = ev.target && ev.target.files ? ev.target.files[0] : null;
+        if (!file) return;
+        const dataUrl = await compressNoteImageFile(file);
+        if (!dataUrl) {
+          showToast("Could not load ₹10 Note photo (too large or unreadable). Please try a clearer JPEG/PNG.", "⚠️");
+          return;
+        }
+        applyCapturedNotePhotoToEstimate(estId, dataUrl, sourceLabel);
+      } catch (err) {
+        console.error("[GHWS] Note photo select failed:", err);
+        showToast("Could not process ₹10 Note photo. Please try again.", "⚠️");
       }
-      applyCapturedNotePhotoToEstimate(estId, dataUrl, sourceLabel);
     };
 
     window.handleEstimatePaymentSsSelected = async function (ev, estId) {
-      const file = ev.target.files?.[0];
-      if (!file) return;
-      const dataUrl = await compressNoteImageFile(file);
-      if (!dataUrl) {
-        showToast("Could not load Payment SS (too large or unreadable). Please try a clearer screenshot.", "⚠️");
-        return;
+      try {
+        const file = ev.target && ev.target.files ? ev.target.files[0] : null;
+        if (!file) return;
+        const dataUrl = await compressNoteImageFile(file);
+        if (!dataUrl) {
+          showToast("Could not load Payment SS (too large or unreadable). Please try a clearer screenshot.", "⚠️");
+          return;
+        }
+        await applyCapturedPaymentSsToEstimate(estId, dataUrl);
+      } catch (err) {
+        console.error("[GHWS] Payment SS select failed:", err);
+        showToast("Could not process Payment Screenshot. Please try again.", "⚠️");
       }
-      applyCapturedPaymentSsToEstimate(estId, dataUrl);
     };
 
     window.addProductToCart = function (filteredIdx) {
@@ -1688,11 +1882,23 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       if (!cardKey) return;
       if (expandedCardIds.has(cardKey)) {
         expandedCardIds.delete(cardKey);
+        if (String(cardKey).startsWith("cust_")) {
+          try {
+            if (localStorage.getItem(CUST_EXPANDED_EST_KEY) === cardKey) localStorage.removeItem(CUST_EXPANDED_EST_KEY);
+            if (typeof sessionStorage !== "undefined" && sessionStorage.getItem(CUST_EXPANDED_EST_KEY) === cardKey) {
+              sessionStorage.removeItem(CUST_EXPANDED_EST_KEY);
+            }
+          } catch (e) {}
+        }
       } else {
         expandedCardIds.add(cardKey);
+        if (String(cardKey).startsWith("cust_")) {
+          try { localStorage.setItem(CUST_EXPANDED_EST_KEY, cardKey); } catch (e) {}
+          try { if (typeof sessionStorage !== "undefined") sessionStorage.setItem(CUST_EXPANDED_EST_KEY, cardKey); } catch (e) {}
+        }
       }
       if (activeBottomNav === "enquiries") renderEnquiriesPage();
-      if (activeBottomNav === "estimates") renderCustomerEstimatesPage();
+      if (activeBottomNav === "estimates") renderCustomerEstimatesPage(false);
     };
 
     function getNormalizedEnquiriesForView() {
@@ -2483,14 +2689,25 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
       showToast(`Fresh rate request sent for ${estId}!`, "🔄");
     };
 
-    function renderCustomerEstimatesPage() {
-      captureAllVisibleCustomerPaymentDrafts();
+    function renderCustomerEstimatesPage(fromBackground = false) {
+      loadCustomerPaymentTextDraftsOnce();
       const wrap = document.getElementById("customerEstimatesListContainer");
       const myPhone = currentSession?.phone || "";
       const allMine = getNormalizedEnquiriesForView()
         .filter(e => isSamePhone10(e.customerPhone, myPhone))
         .slice()
         .sort((a, b) => (b._ts || 0) - (a._ts || 0));
+      const nextSig = computeCustomerEstimatesRenderSig(allMine);
+      if (fromBackground) {
+        if (window.isUserEditingCustomerPaymentForm() || hasActiveCustomerPaymentDraft()) {
+          return;
+        }
+        if (nextSig === lastCustomerEstimatesRenderSig && wrap && wrap.children && wrap.children.length > 0) {
+          return;
+        }
+      }
+      captureAllVisibleCustomerPaymentDrafts();
+      lastCustomerEstimatesRenderSig = nextSig;
       const pendingMine = allMine.filter(e => e.stage === "PENDING");
       const activeQuotedMine = allMine.filter(e => e.stage !== "PENDING" && (e.stage === "ESTIMATE_SEND" || e.noteRefillAllowed));
       const historyMine = allMine.filter(e => e.stage !== "PENDING" && e.stage !== "ESTIMATE_SEND" && !e.noteRefillAllowed);
@@ -3017,7 +3234,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         return;
       }
 
-      if (!estimatePaymentSsOcrState[estId]) {
+      if (!estimatePaymentSsOcrState[estId] && !(draft.ocrVerified && draft.paymentProofPhoto === paySsData)) {
         const cfg = getAppConfig();
         const expectedUpi = est.upiId || cfg.upiId || "";
         showToast("Verifying payment screenshot QR via OCR...", "⏳");
@@ -4083,7 +4300,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         if (activeBottomNav === "enquiries") renderEnquiriesPage();
         if (activeBottomNav === "estimates") {
           if (!(typeof window.isUserEditingCustomerPaymentForm === "function" && window.isUserEditingCustomerPaymentForm())) {
-            renderCustomerEstimatesPage();
+            renderCustomerEstimatesPage(true);
           }
         }
       }
@@ -4124,6 +4341,7 @@ function resetOwnerBillAndCartForm(collapseControls = true) {
         }
         window.syncHeaderPadding();
         GhwsFirebaseSync.init();
+        await hydrateCustomerPaymentDraftsFromDb();
         await initializeDatasetOnStartup();
         updateSettingsCustomerBadge();
         updateEnquiryBadges();
