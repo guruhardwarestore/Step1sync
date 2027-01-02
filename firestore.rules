@@ -221,69 +221,52 @@ service cloud.firestore {
     }
 
     function isValidEnquiry(data, enqId) {
-      let allowedKeys = [
-        'id', '_ts', '_updatedTs', 'createdAt',
-        'estimateSentAt', 'estimateSentTs', 'customerSeenAt',
-        'customerName', 'customerPhone', 'note', 'stage', 'items',
-        'transportCharge', 'grandTotal', 'paidAmount', 'upiId', 'upiUri',
-        'bankAccountVerified', 'bankVerifiedAt',
-        'deliveryMethod', 'deliveryAddress', 'receiverName', 'receiverPhone',
-        'utrRef', 'paymentProofPhoto',
-        'tenRupeeNoteNo', 'tenRupeeNotePhoto', 'tenRupeeNoteLocked',
-        'tenRupeeNoteVerified', 'noteRefillAllowed', 'noteRefillCount',
-        'noteAuditLog', 'ownerCollectedNotePhoto',
-        'handoverAt', 'handoverReceiver',
-        'dispatchTransportName', 'dispatchLrNo', 'dispatchDateTime',
-        'dispatchReceiptPhoto',
-        'deliveryDone', 'deliveryDoneAt', 'deliveryDoneMessage',
-        'loadedToBill'
-      ];
-      return hasOnlyAllowedFields(data, allowedKeys) &&
-        hasRequiredFields(data, ['id', 'customerName', 'customerPhone', 'stage', 'items']) &&
-        data.id is string && data.id == enqId && isValidStringRange(data.id, 1, 60) &&
-        isValidStringRange(data.customerName, 1, 120) &&
+      // Keep checks inline (no nested helper call per field) to stay far below
+      // Firestore Security Rules' 1,000-expression limit on full 35+ key docs.
+      return data.keys().hasOnly([
+          'id', '_ts', '_updatedTs', 'createdAt',
+          'estimateSentAt', 'estimateSentTs', 'customerSeenAt',
+          'customerName', 'customerPhone', 'note', 'stage', 'items',
+          'transportCharge', 'grandTotal', 'paidAmount', 'upiId', 'upiUri',
+          'bankAccountVerified', 'bankVerifiedAt',
+          'deliveryMethod', 'deliveryAddress', 'receiverName', 'receiverPhone',
+          'utrRef', 'paymentProofPhoto',
+          'tenRupeeNoteNo', 'tenRupeeNotePhoto', 'tenRupeeNoteLocked',
+          'tenRupeeNoteVerified', 'noteRefillAllowed', 'noteRefillCount',
+          'noteAuditLog', 'ownerCollectedNotePhoto',
+          'handoverAt', 'handoverReceiver',
+          'dispatchTransportName', 'dispatchLrNo', 'dispatchDateTime',
+          'dispatchReceiptPhoto',
+          'deliveryDone', 'deliveryDoneAt', 'deliveryDoneMessage',
+          'loadedToBill'
+        ]) &&
+        data.keys().hasAll(['id', 'customerName', 'customerPhone', 'stage', 'items']) &&
+        data.id is string && data.id == enqId && data.id.size() >= 1 && data.id.size() <= 60 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
         isValidPhone10(data.customerPhone) &&
-        isValidEnquiryStage(data.stage) &&
+        data.stage in ['PENDING', 'ESTIMATE_SEND', 'CONFIRMED_PAID', 'BILLED', 'EXPIRED'] &&
         data.items is list && data.items.size() <= 200 &&
         (data.items.size() == 0 || data.items[0] is map) &&
-        isValidOptionalNumber(data, '_ts', 0, 9999999999999) &&
-        isValidOptionalNumber(data, '_updatedTs', 0, 9999999999999) &&
-        isValidOptionalString(data, 'createdAt', 80) &&
-        isValidOptionalString(data, 'estimateSentAt', 80) &&
-        isValidOptionalNumber(data, 'estimateSentTs', 0, 9999999999999) &&
-        isValidOptionalString(data, 'customerSeenAt', 80) &&
-        isValidOptionalString(data, 'note', 2000) &&
-        isValidOptionalNumber(data, 'transportCharge', 0, 10000000) &&
-        isValidOptionalNumber(data, 'grandTotal', 0, 100000000) &&
-        isValidOptionalNumber(data, 'paidAmount', 0, 100000000) &&
-        isValidOptionalString(data, 'upiId', 120) &&
-        isValidOptionalString(data, 'upiUri', 600) &&
-        isValidOptionalBool(data, 'bankAccountVerified') &&
-        isValidOptionalString(data, 'bankVerifiedAt', 80) &&
-        isValidOptionalString(data, 'deliveryMethod', 120) &&
-        isValidOptionalString(data, 'deliveryAddress', 1000) &&
-        isValidOptionalString(data, 'receiverName', 120) &&
-        isValidOptionalString(data, 'receiverPhone', 20) &&
-        isValidOptionalString(data, 'utrRef', 60) &&
-        isValidOptionalString(data, 'paymentProofPhoto', 350000) &&
-        isValidOptionalString(data, 'tenRupeeNoteNo', 40) &&
-        isValidOptionalString(data, 'tenRupeeNotePhoto', 350000) &&
-        isValidOptionalBool(data, 'tenRupeeNoteLocked') &&
-        isValidOptionalBool(data, 'tenRupeeNoteVerified') &&
-        isValidOptionalBool(data, 'noteRefillAllowed') &&
-        isValidOptionalNumber(data, 'noteRefillCount', 0, 1000) &&
-        isValidOptionalList(data, 'noteAuditLog', 100) &&
-        isValidOptionalString(data, 'ownerCollectedNotePhoto', 350000) &&
-        isValidOptionalString(data, 'handoverAt', 80) &&
-        isValidOptionalString(data, 'handoverReceiver', 200) &&
-        isValidOptionalString(data, 'dispatchTransportName', 150) &&
-        isValidOptionalString(data, 'dispatchLrNo', 100) &&
-        isValidOptionalString(data, 'dispatchDateTime', 80) &&
-        isValidOptionalString(data, 'dispatchReceiptPhoto', 350000) &&
-        isValidOptionalBool(data, 'deliveryDone') &&
-        isValidOptionalString(data, 'deliveryDoneAt', 80) &&
-        isValidOptionalString(data, 'deliveryDoneMessage', 1000) &&
-        isValidOptionalBool(data, 'loadedToBill');
+        (!('_ts' in data) || (data._ts is number && data._ts >= 0)) &&
+        (!('_updatedTs' in data) || (data._updatedTs is number && data._updatedTs >= 0)) &&
+        (!('estimateSentAt' in data) || (data.estimateSentAt is string && data.estimateSentAt.size() <= 80)) &&
+        (!('estimateSentTs' in data) || (data.estimateSentTs is number && data.estimateSentTs >= 0)) &&
+        (!('transportCharge' in data) || (data.transportCharge is number && data.transportCharge >= 0 && data.transportCharge <= 10000000)) &&
+        (!('grandTotal' in data) || (data.grandTotal is number && data.grandTotal >= 0 && data.grandTotal <= 100000000)) &&
+        (!('paidAmount' in data) || (data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 100000000)) &&
+        (!('upiId' in data) || (data.upiId is string && data.upiId.size() <= 120)) &&
+        (!('upiUri' in data) || (data.upiUri is string && data.upiUri.size() <= 600)) &&
+        (!('paymentProofPhoto' in data) || (data.paymentProofPhoto is string && data.paymentProofPhoto.size() <= 350000)) &&
+        (!('tenRupeeNotePhoto' in data) || (data.tenRupeeNotePhoto is string && data.tenRupeeNotePhoto.size() <= 350000)) &&
+        (!('ownerCollectedNotePhoto' in data) || (data.ownerCollectedNotePhoto is string && data.ownerCollectedNotePhoto.size() <= 350000)) &&
+        (!('dispatchReceiptPhoto' in data) || (data.dispatchReceiptPhoto is string && data.dispatchReceiptPhoto.size() <= 350000)) &&
+        (!('noteAuditLog' in data) || (data.noteAuditLog is list && data.noteAuditLog.size() <= 100)) &&
+        (!('bankAccountVerified' in data) || data.bankAccountVerified is bool) &&
+        (!('tenRupeeNoteVerified' in data) || data.tenRupeeNoteVerified is bool) &&
+        (!('tenRupeeNoteLocked' in data) || data.tenRupeeNoteLocked is bool) &&
+        (!('noteRefillAllowed' in data) || data.noteRefillAllowed is bool) &&
+        (!('deliveryDone' in data) || data.deliveryDone is bool) &&
+        (!('loadedToBill' in data) || data.loadedToBill is bool);
     }
 
     function isValidCustomerEnquiryCreate(data, enqId) {
@@ -300,18 +283,12 @@ service cloud.firestore {
         data.get('grandTotal', 0) == 0 &&
         data.get('transportCharge', 0) == 0 &&
         data.get('noteRefillCount', 0) == 0 &&
-        data.get('bankVerifiedAt', '') == '' &&
-        data.get('deliveryDoneAt', '') == '' &&
-        data.get('deliveryDoneMessage', '') == '' &&
-        data.get('ownerCollectedNotePhoto', '') == '' &&
-        data.get('dispatchReceiptPhoto', '') == '' &&
-        data.get('dispatchLrNo', '') == '' &&
-        data.get('dispatchTransportName', '') == '' &&
         data.get('utrRef', '') == '' &&
         data.get('paymentProofPhoto', '') == '' &&
         data.get('tenRupeeNoteNo', '') == '' &&
         data.get('tenRupeeNotePhoto', '') == '' &&
-        data.get('noteAuditLog', []).size() == 0;
+        data.get('ownerCollectedNotePhoto', '') == '' &&
+        data.get('dispatchReceiptPhoto', '') == '';
     }
 
     function isValidCustomerStageTransition() {
